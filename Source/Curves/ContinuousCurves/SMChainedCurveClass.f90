@@ -116,6 +116,9 @@
          REAL(KIND=RP), ALLOCATABLE          :: breaks(:)
          CHARACTER(LEN=SM_CURVE_NAME_LENGTH) :: materialName
          INTEGER                             :: materialID
+         LOGICAL                             :: isCrack    ! A closed chain around cracks (CRACK_BOUNDARIES block)
+         LOGICAL                             :: isRegion   ! An inner chain with the mesh inside: a part of the domain cut off by cracks
+         INTEGER, DIMENSION(:), ALLOCATABLE  :: crackPiece ! Of a crack, per curve: +p/-p for piece p forward/backward
 !
 !        ========
          CONTAINS
@@ -160,6 +163,8 @@
          self % numberOfCurvesInChain = 0
          self % materialName          = ""
          self % materialID            = 0
+         self % isCrack               = .FALSE.
+         self % isRegion              = .FALSE.
 
       END SUBROUTINE initChainedCurveWithNameAndID
 !

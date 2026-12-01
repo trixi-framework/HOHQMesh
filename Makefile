@@ -116,6 +116,7 @@ SMMeshClass.o \
 SMMeshObjects.o \
 SMModel.o \
 SMPolynomialInterpolantCurveClass.o \
+SMCurvePiece.o \
 SMScanner.o \
 SMSplineCurveClass.o \
 SMTopographyClass.o \
@@ -931,6 +932,12 @@ SMCurveClass.o \
 SMConstants.o
 	$(FC) -c $(FFLAGS) $(INCLUDES) -o $@ $(HOHQMESHPATH)/Source/Curves/ContinuousCurves/SMLine.f90
 
+SMCurvePiece.o :$(HOHQMESHPATH)/Source/Curves/ContinuousCurves/SMCurvePiece.f90 \
+SMCurveClass.o \
+SMConstants.o \
+FTObjectClass.o
+	$(FC) -c $(FFLAGS) $(INCLUDES) -o $@ $(HOHQMESHPATH)/Source/Curves/ContinuousCurves/SMCurvePiece.f90
+
 SMMeshClass.o :$(HOHQMESHPATH)/Source/Project/Mesh/SMMeshClass.f90 \
 SegmentedCurveArrayClass.o \
 FTObjectArrayClass.o \
@@ -950,6 +957,7 @@ FTObjectClass.o
 	$(FC) -c $(FFLAGS) $(INCLUDES) -o $@ $(HOHQMESHPATH)/Source/MeshObjects/SMMeshObjects.f90
 
 SMModel.o :$(HOHQMESHPATH)/Source/Project/Model/SMModel.f90 \
+SMCurvePiece.o \
 Encoder.o \
 FTLinkedListClass.o \
 FTDataClass.o \

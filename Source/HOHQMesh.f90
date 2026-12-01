@@ -441,6 +441,10 @@
                msg = "The mesh boundary edges along a boundary curve do not form a closed loop. "// &
                      "This happens where two boundary curves are closer than about one background "// &
                      "grid cell. Use a smaller background grid size or refinement regions."
+            CASE ( CRACK_PAVING_ERROR_CODE )
+               msg = "Paving around a crack failed. A crack must be "// &
+                     "longer than and at least two background grid cells away from the box and other "// &
+                     "curves. Use a smaller background grid size or refinement regions."
             CASE ( CURVE_NOT_FOUND_ERROR_CODE )
                msg = "A boundary edge could not be associated with a boundary curve. "// &
                      "Try a smaller background grid size or refinement regions. "// &
