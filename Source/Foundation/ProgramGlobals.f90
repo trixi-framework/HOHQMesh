@@ -152,6 +152,7 @@
          REAL(KIND=RP)      :: paveBandWidth       = 1.5_RP
          REAL(KIND=RP)      :: paveWedgeAngle      = 120.0_RP
          REAL(KIND=RP)      :: paveFanAngle        = 240.0_RP
+         REAL(KIND=RP)      :: paveFan4Angle       = 300.0_RP  ! Above it, a fan of four elements
          REAL(KIND=RP)      :: paveMaxTurn         = 30.0_RP   ! Interfaces
          REAL(KIND=RP)      :: paveBoundaryMaxTurn = 30.0_RP   ! Outer and inner boundaries
          REAL(KIND=RP)      :: paveBoundaryMinSizeFraction = 0.6_RP ! Of the quadtree size, for the turn limit

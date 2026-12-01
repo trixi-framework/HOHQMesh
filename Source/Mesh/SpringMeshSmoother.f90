@@ -577,6 +577,12 @@
 !     are moved onto the extensions of the sides and constrained to move
 !     only along them, like boundary nodes along their curve.
 !
+!     At a corner of a paved outer or inner boundary sharper than 60
+!     degrees (paveFan4Angle), paving puts four elements on the reflex
+!     side. Their three edges from the corner are moved onto the rays at a
+!     quarter, half and three quarters of the reflex angle and constrained
+!     to them.
+!
 !     If the reflex side is shared by only two elements, the one edge
 !     between them is moved onto the bisector of the reflex angle and
 !     constrained to it, so that the two elements share the reflex angle
@@ -610,6 +616,9 @@
          INTEGER                       :: n, id, k, m, chainID
          INTEGER                       :: sideNodes(2), freeNodes(MAX_NEIGHBORS), numSide, numFree, numReflex
          INTEGER                       :: reflexNodes(MAX_NEIGHBORS)
+         REAL(KIND=RP)                 :: rays(2,3), score, bestScore
+         INTEGER                       :: p, bestP
+         INTEGER, PARAMETER            :: RAY_ORDERS(3,6) = RESHAPE([1,2,3, 1,3,2, 2,1,3, 2,3,1, 3,1,2, 3,2,1], [3,6])
          REAL(KIND=RP)                 :: xC(2), d(2,2), u(2), cornerAngle, a1, a2, dots(2,2), s
          REAL(KIND=RP)                 :: bisector(2), minDistance
          LOGICAL                       :: sidesHeld
@@ -767,6 +776,45 @@
 !           ------------------------------------------------------------
 !
             sidesHeld = constrainToSides .OR. boundaryEdgesType(node % bCurveChainID) /= INTERFACE_EDGES
+!
+!           ------------------------------------------------------------
+!           Four elements on the reflex side of a paved boundary corner:
+!           hold their three edges on the rays at a quarter, half and
+!           three quarters of the reflex angle. Each node goes to the
+!           ray of the pairing that is closest to the present directions
+!           ------------------------------------------------------------
+!
+            IF ( numReflex == 3 .AND. boundaryEdgesType(node % bCurveChainID) /= INTERFACE_EDGES )     THEN
+               bisector = d(:,1) + d(:,2)
+               IF ( NORM2(bisector) < 1.0E-6_RP )     CYCLE
+               bisector = bisector/NORM2(bisector)
+               rays(:,1) = equalSplitRay( -d(:,1), bisector, cornerAngle, 4 )
+               rays(:,2) = bisector
+               rays(:,3) = equalSplitRay( -d(:,2), bisector, cornerAngle, 4 )
+               bestScore = -HUGE(bestScore)
+               bestP     = 1
+               DO p = 1, SIZE(RAY_ORDERS, 2)
+                  score = 0.0_RP
+                  DO m = 1, 3
+                     u     = nodeForID(reflexNodes(m)) % node % x(1:2) - xC
+                     score = score + DOT_PRODUCT(u/NORM2(u), rays(:,RAY_ORDERS(m,p)))
+                  END DO
+                  IF ( score > bestScore )     THEN
+                     bestScore = score
+                     bestP     = p
+                  END IF
+               END DO
+               DO m = 1, 3
+                  nb => nodeForID(reflexNodes(m)) % node
+                  u  =  rays(:,RAY_ORDERS(m,bestP))
+                  s  =  DOT_PRODUCT(nb % x(1:2) - xC, u)
+                  IF ( s <= 0.0_RP )     s = NORM2(nb % x(1:2) - xC)
+                  s  =  MAX( s, minDistance )
+                  nb % x(1:2) = xC + s*u
+                  CALL SetCornerConstraint( nb % id, xC, u, minDistance )
+               END DO
+               CYCLE
+            END IF
             IF ( numReflex /= 2 .OR. .NOT.sidesHeld )     CYCLE
 !
 !           ------------------------------------------------------------
@@ -783,7 +831,7 @@
                IF ( NORM2(bisector) < 1.0E-6_RP )     CYCLE
                bisector = bisector/NORM2(bisector)
                DO k = 1, 2
-                  d(:,k) = equalSplitRay( -d(:,k), bisector, cornerAngle )
+                  d(:,k) = equalSplitRay( -d(:,k), bisector, cornerAngle, 3 )
                END DO
             END IF
 !
@@ -1232,21 +1280,22 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      FUNCTION equalSplitRay( side, bisector, cornerAngle )  RESULT(ray)
+      FUNCTION equalSplitRay( side, bisector, cornerAngle, parts )  RESULT(ray)
          IMPLICIT NONE
 !
 !        ---------------------------------------------------------------
-!        The ray that is one third of the reflex angle, 360 - cornerAngle
+!        The ray that is 1/parts of the reflex angle, 360 - cornerAngle
 !        degrees, away from the side direction side (a unit vector from
 !        the corner along one side), turned towards the unit bisector of
 !        the reflex angle
 !        ---------------------------------------------------------------
 !
          REAL(KIND=RP) :: side(2), bisector(2), cornerAngle
+         INTEGER       :: parts
          REAL(KIND=RP) :: ray(2)
          REAL(KIND=RP) :: theta, turn
 
-         theta = (360.0_RP - cornerAngle)/3.0_RP*PI/180.0_RP
+         theta = (360.0_RP - cornerAngle)/parts*PI/180.0_RP
          turn  = SIGN(1.0_RP, side(1)*bisector(2) - side(2)*bisector(1))
          ray   = [COS(theta)*side(1) - turn*SIN(theta)*side(2), &
                   turn*SIN(theta)*side(1) + COS(theta)*side(2)]

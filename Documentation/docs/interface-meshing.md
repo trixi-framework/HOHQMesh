@@ -199,12 +199,16 @@ A new node is placed off the curve, along the bisector of the angle $\theta$ at 
 Its distance from the curve node is normally 0.8 times the mean length of the two curve edges at
 that node. In a thin part of the region, the row could run into the other side. So, the distance is
 also limited to 0.45 times the distance to the nearest other node of the curve or of the band edge.
+A curve node behind the node being paved, on the other side of the curve, does not count, since the
+row grows away from it. Otherwise the thickness of a thin body, e.g. near the trailing edge of an
+airfoil, would pinch the row.
 How many elements a curve node gets depends on $\theta$, the angle on the side being paved:
 
 | Angle at the curve node | Elements at the node | Purpose |
 |---|---|---|
 | $\theta <$ `paveWedgeAngle` (120°) | one, a "wedge" | the node is a corner of a single element, which closes the row at an acute corner |
 | $\theta >$ `paveFanAngle` (240°) | three, a "fan" | the reflex angle is split into three angles of about 90° |
+| $\theta >$ `paveFan4Angle` (300°) | four | at a very sharp corner, e.g. the trailing edge of an airfoil, three elements would have angles well above 90° and a kite in the middle that points along the wake. Four elements put an edge along the bisector |
 | otherwise | two | a regular row |
 
 At a wedge, the two neighbors of the corner node do not get nodes of their own.
@@ -287,6 +291,7 @@ can pull a node along the curve almost onto its neighbor and leave a sliver ther
     | `paveBandWidth` | 1.5 | width of the band on each side of the curve, in local element sizes |
     | `paveWedgeAngle` | 120° | below this angle, a curve node gets one element |
     | `paveFanAngle` | 240° | above this angle, a curve node gets three elements |
+    | `paveFan4Angle` | 300° | above this angle, a curve node gets four elements |
     | `paveMaxTurn` | 30° | the most turning of the curve along one element |
     | `paveBoundaryMaxTurn` | 30° | the same for the outer and inner boundaries |
     | `paveBoundaryMinSizeFraction` | 0.6 | the turning limit of a boundary does not make elements smaller than this fraction of the quadtree size |
@@ -486,6 +491,14 @@ whether there is a corner:
   the sides and constrained to move along them.
 - If the reflex side is shared by two elements, the edge between them is put on the bisector of
   the reflex angle and constrained to it (e.g. 135° + 135° at a 90° corner).
+- At a sharp corner of a paved outer or inner boundary, the reflex side is shared by the fan of
+  elements that paving put there. A fan of three elements has two edges from the corner into the
+  region (the other two edges at the corner lie along the boundary). They are put on the rays that
+  split the reflex angle into three equal angles. A fan of four (`paveFan4Angle`) has three such
+  edges. They are put on the rays at a quarter, half and three quarters of the reflex angle.
+  Unlike the constraints at an interface, these are kept in every smoothing: the elements along
+  an interface are split in the final cleanup (see below), but the elements along an outer or
+  inner boundary are not.
 - Constrained nodes are kept a minimum distance from the corner.
 
 Corners where the mesh does not have one of these layouts are left alone. The constraints to the

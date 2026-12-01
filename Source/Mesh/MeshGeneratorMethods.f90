@@ -73,7 +73,7 @@
 !
 !     How a front node of a paving row is meshed (see PaveRowOnce)
 !
-      INTEGER, PARAMETER, PRIVATE :: SIDE_NODE = 0, WEDGE = 1, FAN3 = 2, IN_WEDGE = 3
+      INTEGER, PARAMETER, PRIVATE :: SIDE_NODE = 0, WEDGE = 1, FAN3 = 2, IN_WEDGE = 3, FAN4 = 4
 !
 !     Element sizes along a chord of a fill (see chordSpacing): the
 !     number of samples, and how fast the sizes grow from its ends
@@ -4280,7 +4280,8 @@
 !             at each joint and corner. Both sides share them.
 !          3. Pave one row of elements on each side. A curve node gets one
 !             element (a wedge) if its angle is below wedgeAngle, three if
-!             it is above fanAngle, two otherwise.
+!             it is above fanAngle, four if it is above paveFan4Angle, two
+!             otherwise.
 !          4. Fill the gap between each new front and the remaining
 !             elements by cutting it into polygons and splitting those.
 !             For a one-sided chain, the cuts get the element sizes of
@@ -4987,7 +4988,10 @@
 !        of the remaining mesh, which the row must not cross. A front node
 !        with an angle below wedgeAngle is the corner of one wedge quad
 !        (and the row nodes of its neighbors merge), unless noWedge is set
-!        for it, one above fanAngle gets three quads, the others two. New
+!        for it, one above fanAngle gets three quads, one above
+!        paveFan4Angle four (e.g. the trailing edge of an airfoil, where a
+!        fan of three has a kite in the middle that points along the
+!        wake), the others two. New
 !        nodes are appended to x; newFront lists the nodes of the new
 !        front, region on its left. If the row fails because a quad folds
 !        next to a wedge, foldedWedge is the corner of that wedge, else 0.
@@ -5003,7 +5007,7 @@
 !        ---------------
 !
          REAL(KIND=RP), PARAMETER :: DEG = 180.0_RP/PI
-         INTEGER       :: typ(nf), rowIdx(nf), s1(nf), s2(nf), jn(nf)
+         INTEGER       :: typ(nf), rowIdx(nf), s1(nf), s2(nf), jn(nf), fa(nf), fb(nf)
          INTEGER       :: j, k, jp, jq, left, right, a1, a2, b1, b2
          REAL(KIND=RP) :: theta(nf), un(2), h, sp, dmin, phi, corners(2,4)
          INTEGER, EXTERNAL :: Loop
@@ -5029,6 +5033,7 @@
          END DO
          DO j = 1, nf
             IF ( typ(j) == SIDE_NODE .AND. theta(j) > fanAngle )     typ(j) = FAN3
+            IF ( typ(j) == FAN3 .AND. theta(j) > paveFan4Angle )     typ(j) = FAN4
          END DO
 !
 !        ---------
@@ -5040,9 +5045,21 @@
             jp = Loop(j-1,nf)
             jq = Loop(j+1,nf)
             sp = 0.5_RP*(NORM2(x(:,jq) - x(:,j)) + NORM2(x(:,j) - x(:,jp)))
+!
+!           ---------------------------------------------------------------
+!           The row must not reach the other side of a thin region, so its
+!           height is limited by the distance to the nearest other node. A
+!           node behind the front at j (on the right of the direction from
+!           jp to jq) is not counted. The row grows away from it. Across a
+!           thin body, e.g. near the trailing edge of an airfoil, it would
+!           pinch the row to the thickness of the body.
+!           ---------------------------------------------------------------
+!
             dmin = HUGE(dmin)
+            un   = x(:,jq) - x(:,jp)
             DO k = 1, nf
                IF ( ABS(k - j) <= 1 .OR. ABS(k - j) >= nf - 1 )     CYCLE
+               IF ( un(2)*(x(1,j) - x(1,k)) + un(1)*(x(2,k) - x(2,j)) <= 0.0_RP )     CYCLE
                dmin = MIN(dmin, NORM2(x(:,k) - x(:,j)))
             END DO
             DO k = nf + 1, nf + nfr
@@ -5070,6 +5087,26 @@
                   nAll = nAll + 1
                   jn(j) = nAll
                   x(:,nAll) = x(:,j) + 1.4_RP*h*rotated(un, phi)
+               CASE ( FAN4 )
+!
+!                 Rays at a quarter, half and three quarters of the angle
+!                 and the far corners of the two middle quads between them
+!
+                  nAll = nAll + 1
+                  s2(j) = nAll
+                  x(:,nAll) = x(:,j) + h*rotated(un, theta(j)/(4.0_RP*DEG))
+                  nAll = nAll + 1
+                  fb(j) = nAll
+                  x(:,nAll) = x(:,j) + 1.4_RP*h*rotated(un, 3.0_RP*theta(j)/(8.0_RP*DEG))
+                  nAll = nAll + 1
+                  jn(j) = nAll
+                  x(:,nAll) = x(:,j) + h*rotated(un, theta(j)/(2.0_RP*DEG))
+                  nAll = nAll + 1
+                  fa(j) = nAll
+                  x(:,nAll) = x(:,j) + 1.4_RP*h*rotated(un, 5.0_RP*theta(j)/(8.0_RP*DEG))
+                  nAll = nAll + 1
+                  s1(j) = nAll
+                  x(:,nAll) = x(:,j) + h*rotated(un, 3.0_RP*theta(j)/(4.0_RP*DEG))
                CASE DEFAULT
                   phi  = theta(j)/(2.0_RP*DEG)
                   nAll = nAll + 1
@@ -5092,13 +5129,18 @@
             IF ( typ(j) == WEDGE )     CYCLE
             left  = rowIdx(j)
             right = rowIdx(jq)
-            IF ( typ(j)  == FAN3 )     left  = s2(j)
-            IF ( typ(jq) == FAN3 )     right = s1(jq)
+            IF ( typ(j)  == FAN3 .OR. typ(j)  == FAN4 )     left  = s2(j)
+            IF ( typ(jq) == FAN3 .OR. typ(jq) == FAN4 )     right = s1(jq)
             nQ = nQ + 1
             quads(:,nQ) = [j, jq, right, left]
             IF ( typ(jq) == FAN3 )     THEN
                nQ = nQ + 1
                quads(:,nQ) = [jq, s2(jq), jn(jq), s1(jq)]
+            ELSE IF ( typ(jq) == FAN4 )     THEN
+               nQ = nQ + 1
+               quads(:,nQ) = [jq, s2(jq), fb(jq), jn(jq)]
+               nQ = nQ + 1
+               quads(:,nQ) = [jq, jn(jq), fa(jq), s1(jq)]
             END IF
          END DO
 !
@@ -5110,6 +5152,12 @@
             IF ( typ(j) == FAN3 )     THEN
                CALL AppendUnique( newFront, nNew, s1(j) )
                CALL AppendUnique( newFront, nNew, jn(j) )
+               CALL AppendUnique( newFront, nNew, s2(j) )
+            ELSE IF ( typ(j) == FAN4 )     THEN
+               CALL AppendUnique( newFront, nNew, s1(j) )
+               CALL AppendUnique( newFront, nNew, fa(j) )
+               CALL AppendUnique( newFront, nNew, jn(j) )
+               CALL AppendUnique( newFront, nNew, fb(j) )
                CALL AppendUnique( newFront, nNew, s2(j) )
             ELSE
                CALL AppendUnique( newFront, nNew, rowIdx(j) )
