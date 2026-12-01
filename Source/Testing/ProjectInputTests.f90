@@ -357,6 +357,35 @@
          CALL releaseMeshProject(project)
          CALL releaseFTValueDictionary(controlDict)
          CALL ClearExceptions
+!
+!        ---------------------------------------------------------------
+!        paving = GRADED: read for the outer and inner boundaries. It is
+!        not available for interfaces, which warn and pave as with ON
+!        ---------------------------------------------------------------
+!
+         CALL BuildProjectFromText([controlInputText([runParametersText("ISM"), backgroundGridText()]),  &
+                                    [CHARACTER(LEN=LL) :: "\begin{MODEL}", "\begin{OUTER_BOUNDARY}",     &
+                                                          "paving = GRADED"],                            &
+                                    circleText("outer", "[0.0,0.0,0.0]", "4.0"),                         &
+                                    [CHARACTER(LEN=LL) :: "\end{OUTER_BOUNDARY}",                        &
+                                                          "\begin{INNER_BOUNDARIES}", "paving = ON"],    &
+                                    chainText("hole", circleText("hole", "[1.0,0.0,0.0]", "0.5")),       &
+                                    [CHARACTER(LEN=LL) :: "\end{INNER_BOUNDARIES}",                      &
+                                                          "\begin{INTERFACE_BOUNDARIES}",                &
+                                                          "paving = GRADED"],                            &
+                                    chainText("ring", circleText("ring", "[-1.5,0.0,0.0]", "0.5")),      &
+                                    [CHARACTER(LEN=LL) :: "\end{INTERFACE_BOUNDARIES}", "\end{MODEL}"]], &
+                                    controlDict, project)
+         CALL FTAssert(test = project % model % outerPaving .AND. project % model % outerGraded, &
+                       msg  = "paving = GRADED for the outer boundary")
+         CALL FTAssert(test = project % model % innerPaving .AND. .NOT.project % model % innerGraded, &
+                       msg  = "paving = ON for the inner boundaries is not graded")
+         CALL FTAssert(test = project % model % interfacePaving, msg = "paving = GRADED for interfaces paves")
+         CALL FTAssert(test = raised(WARNING_ERROR_EXCEPTION, "paving = GRADED is not available in INTERFACE_BOUNDARIES"), &
+                       msg  = "paving = GRADED for interfaces warns")
+         CALL releaseMeshProject(project)
+         CALL releaseFTValueDictionary(controlDict)
+         CALL ClearExceptions
 
       END SUBROUTINE ProjectOptionTests
 !

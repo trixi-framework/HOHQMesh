@@ -292,6 +292,8 @@ can pull a node along the curve almost onto its neighbor and leave a sliver ther
     | `paveWedgeAngle` | 120° | below this angle, a curve node gets one element |
     | `paveFanAngle` | 240° | above this angle, a curve node gets three elements |
     | `paveFan4Angle` | 300° | above this angle, a curve node gets four elements |
+    | `paveRowGrowth` | 1.4 | with `paving = GRADED`, the height of the second row relative to the first |
+    | `paveGradedBandFactor` | 11 | with `paving = GRADED`, the band of a boundary is this many times wider |
     | `paveMaxTurn` | 30° | the most turning of the curve along one element |
     | `paveBoundaryMaxTurn` | 30° | the same for the outer and inner boundaries |
     | `paveBoundaryMinSizeFraction` | 0.6 | the turning limit of a boundary does not make elements smaller than this fraction of the quadtree size |
@@ -327,6 +329,47 @@ The differences are:
   plain arrays, which `quadTreeSizeAt` searches.
 - A boundary for which paving fails, or is switched off, is meshed by projection, as before. With
   `-verbose`, a failure is reported as `Boundary paving failed for <chain name>`.
+
+#### Graded paving
+
+With `paving = GRADED` in the `OUTER_BOUNDARY` or `INNER_BOUNDARIES` block (`GRADED` is not available
+for interfaces), the elements grow gradually from the spacing along the boundary to the size of the
+quadtree cells. It is meant for an isolated boundary that is much finer than the background mesh, e.g.
+an airfoil in a coarse far field. With one row, the fill has to make that jump within a narrow band, so
+the elements behind the trailing edge of an airfoil change size abruptly. Two things change:
+
+- The band is `paveGradedBandFactor` (11) times wider. Most of the grading is done by the fill
+  (FillBetweenLoops), which then has room to grow the elements out to the cell size over a longer
+  distance, in nearly radial lines around the boundary. If no band width can be paved that way, e.g.
+  because the wider band reaches another curve, the normal band is used.
+- A second row is paved on the front of the first one (`PaveSecondRow`), `paveRowGrowth` (1.4) times
+  as high. It absorbs the first jump in size away from the curve. Without it, the fill starts right
+  at the curve spacing and makes sharper elements next to the first row.
+
+The second row does not have to go all the way around the boundary. Each edge of the front is
+checked on its own, and gets an element only if, at both of its ends,
+
+- the front is still finer than the quadtree cells, so there is still a size difference to grade, and
+- at least two row heights are left before the edge of the band, so the fill still has room.
+
+Neighboring edges that pass form a run along the front. Runs of fewer than three edges are dropped,
+so that no single elements stick out of the front. At each end of a run, the new front steps back to
+the old front along the side of the run's last element, so the front stays one closed loop.
+
+- Along a nearly straight front (turning less than 30° at a node), three front edges that are together
+  shorter than 1.2 cells become one edge of the new front, with four elements (a 3-to-1 transition).
+- The row height may change by at most a factor of 1.25 from one front node to the next. The height
+  follows the local spacing, so without the limit the row would race ahead at a transition, where the
+  front is coarser, and leave a step in the front next to its finer neighbors. The fill then has to turn sharply around that step.
+- The height is at most the size of the quadtree cell.
+- After the row is paved, its new front nodes are checked against the band edge. If a node is closer
+  to it than the local spacing, the front edges within two spacings of that node are switched off and
+  the row is paved again, up to eight times. If it still does not fit, the boundary keeps one row.
+
+Graded paving helps **only** where the boundary is much finer than the background mesh. When the
+background is already about as fine (e.g. several airfoils close together, or a domain meshed mostly
+by the regular background grid), the wider band replaces regular background elements with a less
+regular fill. Therefore `paving = ON` is the default.
 
 ## Fallback: moving grid nodes onto the curve
 
