@@ -331,7 +331,7 @@ Within this block one defines as many curves or `CHAIN`s as there are cracks. Un
 		\end{CHAIN}
 	\end{CRACK_BOUNDARIES}
 
-The mesh is paved on both sides of the crack, with a fan of three elements around each tip. The two faces of the crack are separate boundaries: each curve `<name>` gives the boundary names `<name>_1` on its left side, going along the curve, and `<name>_2` on its right side. The nodes on the two faces are separate nodes at the same positions, except at the tips, where they are shared, so the duplicate node check reports the pairs on the faces.
+The mesh is paved on both sides of the crack, with a fan of four elements around each tip (see `paveFan4Angle` in [Interface meshing](interface-meshing.md)). The two faces of the crack are separate boundaries: each curve `<name>` gives the boundary names `<name>_1` on its left side, going along the curve, and `<name>_2` on its right side. The nodes on the two faces are separate nodes at the same positions, except at the tips, where they are shared, so the duplicate node check reports the pairs on the faces.
 
 Cracks can meet. A crack may end on another crack (a T junction), two cracks may share an end, and two cracks may cross. An end that is closer to another crack than 1% of the length of the shortest crack is moved onto it, so an end does not have to lie exactly on the other curve. Where cracks meet, the mesh has a separate node for each of the regions between them. Cracks that together enclose a region (a closed loop) are **not supported**; a closed curve that splits the mesh is an `INTERFACE_BOUNDARY`. Junctions with very sharp angles between the cracks, below about 40 degrees, give elements with small angles.
 

@@ -795,6 +795,14 @@
                rays(:,1) = equalSplitRay( -d(:,1), bisector, cornerAngle, 4 )
                rays(:,2) = bisector
                rays(:,3) = equalSplitRay( -d(:,2), bisector, cornerAngle, 4 )
+!
+!              At the tip of a crack the two sides lie on top of each
+!              other, so rays 1 and 3 are the same. Ray 3 is the mirror
+!              image of ray 1 in the bisector.
+!
+               IF ( DOT_PRODUCT(rays(:,1), rays(:,3)) > CRACK_TIP_COSINE )     THEN
+                  rays(:,3) = 2.0_RP*DOT_PRODUCT(rays(:,1), bisector)*bisector - rays(:,1)
+               END IF
                bestScore = -HUGE(bestScore)
                bestP     = 1
                DO p = 1, SIZE(RAY_ORDERS, 2)
