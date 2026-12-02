@@ -1,0 +1,70 @@
+%
+% ------------------------------------------------------------------
+% Cracks with a curved OUTER_BOUNDARY. Two edge cracks start on the
+% circle (the outer curve is split where they meet it) and end at a
+% free tip inside. A third crack lies inside the domain with two
+% free tips. The ends are kept off the axes and off the nodes of the
+% background grid so that the mesh does not depend on roundoff.
+% The first attempt on the 0.9 grid fails: the elements removed at
+% the inner crack's tip and outside the circle meet at a node.
+% This test covers the retry with half the background grid size.
+% ------------------------------------------------------------------
+%
+\begin{CONTROL_INPUT}
+   \begin{RUN_PARAMETERS}
+      mesh file name   = Benchmarks/MeshFiles/Tests/CrackCircleEdges.mesh
+      plot file name   = Benchmarks/PlotFiles/Tests/CrackCircleEdges.tec
+      stats file name  = Benchmarks/StatsFiles/Tests/CrackCircleEdges.txt
+      test file name   = Benchmarks/BenchmarkData/CrackCircleEdges.txt
+      mesh file format = ISM-V2
+      polynomial order = 3
+      plot file format = sem
+   \end{RUN_PARAMETERS}
+   \begin{BACKGROUND_GRID}
+      background grid size = [0.9, 0.9, 0.0]
+   \end{BACKGROUND_GRID}
+   \begin{SPRING_SMOOTHER}
+      smoothing            = ON
+      smoothing type       = LinearAndCrossBarSpring
+      number of iterations = 25
+   \end{SPRING_SMOOTHER}
+\end{CONTROL_INPUT}
+\begin{MODEL}
+   \begin{OUTER_BOUNDARY}
+      \begin{CIRCULAR_ARC}
+         name        = circle
+         units       = degrees
+         center      = [0.0, 0.0, 0.0]
+         radius      = 5.0
+         start angle = 0.0
+         end angle   = 360.0
+      \end{CIRCULAR_ARC}
+   \end{OUTER_BOUNDARY}
+   \begin{CRACK_BOUNDARIES}
+      \begin{CHAIN}
+         name = crackA
+         \begin{END_POINTS_LINE}
+            name   = crackA
+            xStart = [-4.989578, -0.322662, 0.0]
+            xEnd   = [-1.53, 0.41, 0.0]
+         \end{END_POINTS_LINE}
+      \end{CHAIN}
+      \begin{CHAIN}
+         name = crackB
+         \begin{END_POINTS_LINE}
+            name   = crackB
+            xStart = [-0.270394, -4.992683, 0.0]
+            xEnd   = [0.43, -1.54, 0.0]
+         \end{END_POINTS_LINE}
+      \end{CHAIN}
+      \begin{CHAIN}
+         name = inner
+         \begin{END_POINTS_LINE}
+            name   = inner
+            xStart = [1.07, 1.43, 0.0]
+            xEnd   = [2.96, 2.38, 0.0]
+         \end{END_POINTS_LINE}
+      \end{CHAIN}
+   \end{CRACK_BOUNDARIES}
+\end{MODEL}
+\end{FILE}

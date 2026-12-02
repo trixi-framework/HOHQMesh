@@ -1,0 +1,51 @@
+%
+% ------------------------------------------------------------------
+% Two straight cracks that cross inside the box of the background
+% grid. Both are cut at the crossing, which makes a four-way
+% junction, and there are four free tips. The ends are kept off the
+% nodes of the background grid so that the mesh does not depend on
+% roundoff.
+% ------------------------------------------------------------------
+%
+\begin{CONTROL_INPUT}
+   \begin{RUN_PARAMETERS}
+      mesh file name   = Benchmarks/MeshFiles/Tests/CrackCross.mesh
+      plot file name   = Benchmarks/PlotFiles/Tests/CrackCross.tec
+      stats file name  = Benchmarks/StatsFiles/Tests/CrackCross.txt
+      test file name   = Benchmarks/BenchmarkData/CrackCross.txt
+      mesh file format = ISM-V2
+      polynomial order = 3
+      plot file format = sem
+   \end{RUN_PARAMETERS}
+   \begin{BACKGROUND_GRID}
+      x0 = [0.0, 0.0, 0.0]
+      dx = [0.5, 0.5, 0.0]
+      N  = [26, 22, 1]
+   \end{BACKGROUND_GRID}
+   \begin{SPRING_SMOOTHER}
+      smoothing            = ON
+      smoothing type       = LinearAndCrossBarSpring
+      number of iterations = 25
+   \end{SPRING_SMOOTHER}
+\end{CONTROL_INPUT}
+\begin{MODEL}
+   \begin{CRACK_BOUNDARIES}
+      \begin{CHAIN}
+         name = a
+         \begin{END_POINTS_LINE}
+            name   = a
+            xStart = [3.07, 3.11, 0.0]
+            xEnd   = [10.03, 7.96, 0.0]
+         \end{END_POINTS_LINE}
+      \end{CHAIN}
+      \begin{CHAIN}
+         name = b
+         \begin{END_POINTS_LINE}
+            name   = b
+            xStart = [3.52, 8.13, 0.0]
+            xEnd   = [9.41, 2.86, 0.0]
+         \end{END_POINTS_LINE}
+      \end{CHAIN}
+   \end{CRACK_BOUNDARIES}
+\end{MODEL}
+\end{FILE}
