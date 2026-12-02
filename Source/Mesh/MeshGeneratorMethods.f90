@@ -40,6 +40,7 @@
       USE MeshOutputMethods
       USE MeshSizerClass
       USE BoundaryErrorModule
+      USE Geometry, ONLY: pointInPolygon
       IMPLICIT NONE
 !
 !     ---------------------------------------------------------------
@@ -348,7 +349,7 @@
 !     Local variables
 !     ---------------
 !
-      LOGICAL                      :: paved, isCrack
+      LOGICAL                      :: paved
       REAL(KIND=RP), ALLOCATABLE   :: xs(:,:), hs(:), hBand(:)
       LOGICAL      , ALLOCATABLE   :: isFeature(:)
       TYPE (QuadTreeGrid), POINTER :: grid      => NULL()
@@ -361,7 +362,7 @@
       TYPE (FTException) , POINTER :: exception => NULL()
 
       INTEGER                                          :: numberOfBoundaries,numBoundaryEdgeLists
-      INTEGER                                          :: j, k
+      INTEGER                                          :: j, k, maxPiece
       INTEGER                                          :: idOfOuterBoundary
       INTEGER                                          :: numberOfMaterials
       INTEGER                                          :: numberOfDetachedElements, pass
@@ -660,14 +661,19 @@
 !     ----------------------------------------------------------------
 !
       IF ( numberOfMeshRegions > 1 )     THEN
-         k = 1
+         k        = 1
+         maxPiece = 1
          DO j = 1, boundaryEdgesArray % COUNT()
             IF ( isRegionChainID(j) )     THEN
-               chain => model % chainWithID(j)
-               k     =  MAX(k, chain % numberOfCurvesInChain)
+               chain    => model % chainWithID(j)
+               k        =  MAX(k, chain % numberOfCurvesInChain)
+               maxPiece =  MAX(maxPiece, MAXVAL(ABS(chain % crackPiece)))
             END IF
          END DO
          crackFaceSamplesPerCurve = samplesPerCurve(k)
+         ALLOCATE( crackFaceHs(crackFaceSamplesPerCurve+1, maxPiece), crackFaceHBand(crackFaceSamplesPerCurve+1, maxPiece) )
+         crackFaceHs    = HUGE(1.0_RP)
+         crackFaceHBand = HUGE(1.0_RP)
          DO j = 1, boundaryEdgesArray % COUNT()
             IF ( .NOT.isRegionChainID(j) )     CYCLE
             obj => boundaryEdgesArray % objectAtIndex(j)
@@ -684,19 +690,18 @@
          obj => boundaryEdgesArray % objectAtIndex(j)
          CALL cast(obj,list)
          IF ( list % COUNT() == 0 )     CYCLE
-         isCrack = listChainIsCrack( model, list )
+         chain => chainOfList( model, list )
          IF ( j == idOfOuterBoundary )     THEN
-            IF ( .NOT. (model % outerPaving .OR. isCrack) )     CYCLE
+            IF ( .NOT. (model % outerPaving .OR. chain % isCrack) )     CYCLE
          ELSE
-            IF ( .NOT. (model % innerPaving .OR. isCrack) )     CYCLE
+            IF ( .NOT. (model % innerPaving .OR. chain % isCrack) )     CYCLE
          END IF
          CALL PaveInterface( mesh, model, sizer, cellSizes, list, paved, oneSided = .TRUE. )
-         IF ( .NOT.paved .AND. isCrack )     THEN
-            IF ( printMessage )     CALL ReportPavingFallback( model, list, isInterface = .FALSE., isCrack = .TRUE. )
+         IF ( .NOT.paved .AND. printMessage )     CALL ReportPavingFallback( model, list, isInterface = .FALSE. )
+         IF ( .NOT.paved .AND. chain % isCrack )     THEN
             errorCode = CRACK_PAVING_ERROR_CODE
             RETURN
          END IF
-         IF ( .NOT.paved .AND. printMessage )     CALL ReportPavingFallback( model, list, isInterface = .FALSE., isCrack = .FALSE. )
       END DO
       IF ( ALLOCATED(crackFaceHs) )     DEALLOCATE( crackFaceHs, crackFaceHBand )
       crackFaceSamplesPerCurve = 0
@@ -715,7 +720,7 @@
             paved = .FALSE.
             IF ( model % interfacePaving )     THEN
                CALL PaveInterface( mesh, model, sizer, cellSizes, list, paved, oneSided = .FALSE. )
-               IF ( .NOT.paved .AND. printMessage )     CALL ReportPavingFallback( model, list, isInterface = .TRUE., isCrack = .FALSE. )
+               IF ( .NOT.paved .AND. printMessage )     CALL ReportPavingFallback( model, list, isInterface = .TRUE. )
             END IF
             IF ( .NOT.paved )     CALL MoveInterfaceNodesToImages( list, model )
          END IF
@@ -1415,14 +1420,9 @@
                   obj => elementIterator % object()
                   CALL castToSMElement(obj,e)
                   IF ( .NOT.e % remove )     THEN
-                     IF ( curvePassesThroughElement(outerBoundaryCurve, e) )     THEN
-                        e % remove = .true.
-                     ELSE IF ( numberOfMeshRegions > 1 )     THEN
-                        e % remove = isAcrossParts(e)
-                     END IF
-                     IF ( e % remove )     THEN
-                        CONTINUE
-                     ELSE IF ( ALLOCATED(interiorCurveIsRegion) )     THEN
+                     e % remove = curvePassesThroughElement(outerBoundaryCurve, e)
+                     IF ( .NOT.e % remove .AND. numberOfMeshRegions > 1 )     e % remove = isAcrossParts(e)
+                     IF ( .NOT.e % remove .AND. ALLOCATED(interiorCurveIsRegion) )     THEN
                         DO l = 1, SIZE(interiorCurves)
                            IF ( .NOT.interiorCurveIsRegion(l) )     CYCLE
                            IF ( curvePassesThroughElement(interiorCurves(l) % curveArray, e) )     THEN
@@ -4310,7 +4310,7 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE ReportPavingFallback( model, list, isInterface, isCrack )
+      SUBROUTINE ReportPavingFallback( model, list, isInterface )
          IMPLICIT NONE
 !
 !        ---------------------------------------------------------------
@@ -4323,17 +4323,12 @@
 !
          TYPE (SMModel)               , POINTER :: model
          CLASS(FTLinkedList)          , POINTER :: list
-         LOGICAL                                :: isInterface, isCrack
+         LOGICAL                                :: isInterface
 
-         TYPE(SMNodePtr), DIMENSION(:), POINTER :: seq
          CLASS(SMChainedCurve)        , POINTER :: chain
-         INTEGER                                :: chainID
 
-         seq => GatheredNodes(list)
-         chainID = seq(1) % node % bCurveChainID
-         DEALLOCATE(seq)
-         chain => model % chainWithID(chainID)
-         IF ( isCrack )     THEN
+         chain => chainOfList( model, list )
+         IF ( chain % isCrack )     THEN
             PRINT*, "      Paving failed for the crack ", TRIM(chain % curveName())
          ELSE IF ( isInterface )     THEN
             PRINT*, "      Interface paving failed for ", TRIM(chain % curveName()), &
@@ -4346,25 +4341,22 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      LOGICAL FUNCTION listChainIsCrack( model, list )
+      FUNCTION chainOfList( model, list )  RESULT(chain)
          IMPLICIT NONE
 !
 !        ----------------------------------------------------------
-!        Whether the chain of the boundary edges in list is a crack
+!        The chain of the model that the boundary edges in list are on
 !        ----------------------------------------------------------
 !
          TYPE (SMModel)               , POINTER :: model
          CLASS(FTLinkedList)          , POINTER :: list
-         TYPE(SMNodePtr), DIMENSION(:), POINTER :: seq
          CLASS(SMChainedCurve)        , POINTER :: chain
-         INTEGER                                :: chainID
+         TYPE(SMNodePtr), DIMENSION(:), POINTER :: seq
 
-         seq => GatheredNodes(list)
-         chainID = seq(1) % node % bCurveChainID
+         seq   => GatheredNodes(list)
+         chain => model % chainWithID(seq(1) % node % bCurveChainID)
          DEALLOCATE(seq)
-         chain => model % chainWithID(chainID)
-         listChainIsCrack = chain % isCrack
-      END FUNCTION listChainIsCrack
+      END FUNCTION chainOfList
 !
 !////////////////////////////////////////////////////////////////////////
 !
@@ -4412,7 +4404,6 @@
 !        Local variables
 !        ---------------
 !
-         TYPE(SMNodePtr), DIMENSION(:), POINTER :: seq
          TYPE(SMNodePtr)   , ALLOCATABLE :: nodeForID(:)
          LOGICAL           , ALLOCATABLE :: inMesh(:)
          REAL(KIND=RP)     , ALLOCATABLE :: xOther(:,:)
@@ -4422,16 +4413,14 @@
          CLASS(SMChainedCurve), POINTER  :: chain
          INTEGER            :: nCurves, nPer, nS, maxID, nid, i, k, nOther, chainID
          REAL(KIND=RP)      :: turnMax, x3(3)
-         INTEGER, ALLOCATABLE :: crackPiece(:)
+         INTEGER, ALLOCATABLE :: crackMirror(:), crackJunction(:)
 
          nPer    = paveSamplesPerCurve
          turnMax = paveMaxTurn*PI/180.0_RP
          IF ( oneSided )     turnMax = paveBoundaryMaxTurn*PI/180.0_RP
 
-         seq => GatheredNodes(list)
-         chainID = seq(1) % node % bCurveChainID
-         DEALLOCATE(seq)
-         chain   => model % chainWithID(chainID)
+         chain   => chainOfList( model, list )
+         chainID =  chain % id()
          nCurves =  chain % numberOfCurvesInChain
          IF ( nPer <= 0 )     nPer = samplesPerCurve(nCurves)
          IF ( crackFaceSamplesPerCurve > 0 .AND. chain % isCrack )     THEN
@@ -4501,11 +4490,15 @@
                xOther(:,nOther) = nodeForID(nid) % node % x(1:2)
             END IF
          END DO
-         ALLOCATE( crackPiece(nCurves) )
-         crackPiece = 0
-         IF ( chain % isCrack )     crackPiece = chain % crackPiece
-         CALL InterfaceCurveSizes( sizer, sizes, oneSided, chain % isCrack, crackPiece, xs, nS, nPer, nCurves, turnMax, &
-                                   xOther, nOther, hs, hBand, isFeature )
+         ALLOCATE( crackMirror(nCurves), crackJunction(nCurves) )
+         crackMirror   = 0
+         crackJunction = 0
+         IF ( chain % isCrack )     THEN
+            crackMirror   = chain % crackMirror
+            crackJunction = chain % crackJunction
+         END IF
+         CALL InterfaceCurveSizes( sizer, sizes, oneSided, chain % isCrack, crackMirror, crackJunction, xs, nS, nPer, &
+                                   nCurves, turnMax, xOther, nOther, hs, hBand, isFeature )
 
       END SUBROUTINE SampleInterfaceChain
 !
@@ -4556,35 +4549,14 @@
 !        Local variables
 !        ---------------
 !
-         TYPE(SMNodePtr), DIMENSION(:), POINTER :: seq
          CLASS(SMChainedCurve)        , POINTER :: chain
-         INTEGER :: nPer, nCurves, nS, c, k, i, f, p, maxPiece
-         REAL(KIND=RP), ALLOCATABLE :: a(:,:), b(:,:)
+         INTEGER :: nPer, nCurves, nS, c, k, i, f, p
 
-         seq   => GatheredNodes(list)
-         chain => model % chainWithID(seq(1) % node % bCurveChainID)
-         DEALLOCATE(seq)
+         chain => chainOfList( model, list )
          IF ( .NOT.chain % isCrack )     RETURN
          nCurves = chain % numberOfCurvesInChain
          nS      = SIZE(hs)
          nPer    = nS/nCurves
-
-         IF ( gather )     THEN
-            maxPiece = MAXVAL(ABS(chain % crackPiece))
-            IF ( .NOT.ALLOCATED(crackFaceHs) )     THEN
-               ALLOCATE( crackFaceHs(nPer+1, maxPiece), crackFaceHBand(nPer+1, maxPiece) )
-               crackFaceHs    = HUGE(1.0_RP)
-               crackFaceHBand = HUGE(1.0_RP)
-            ELSE IF ( SIZE(crackFaceHs, 2) < maxPiece )     THEN
-               ALLOCATE( a(nPer+1, maxPiece), b(nPer+1, maxPiece) )
-               a = HUGE(1.0_RP)
-               b = HUGE(1.0_RP)
-               a(:, 1:SIZE(crackFaceHs, 2)) = crackFaceHs
-               b(:, 1:SIZE(crackFaceHs, 2)) = crackFaceHBand
-               CALL MOVE_ALLOC(a, crackFaceHs)
-               CALL MOVE_ALLOC(b, crackFaceHBand)
-            END IF
-         END IF
 
          DO c = 1, nCurves
             p = chain % crackPiece(c)
@@ -4798,13 +4770,6 @@
             area = area + xs(1,i)*xs(2,j) - xs(1,j)*xs(2,i)
          END DO
          ccw = area > 0.0_RP
-!
-!        --------------------------------------------------------------
-!        A crack (its curves followed by the same curves reversed, see
-!        ConstructCrackChain) encloses no area. Its orientation from the
-!        sign of the area is then roundoff. Traverse it as given, so that
-!        the first face has the mesh on its left.
-!        --------------------------------------------------------------
 !
          isCrack = oneSided .AND. chain % isCrack
 !
@@ -5766,35 +5731,6 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      LOGICAL FUNCTION pointInPolygon( x, xs, nS )
-         IMPLICIT NONE
-!
-!        ------------------------------------------
-!        Crossing number test against a closed polyline
-!        ------------------------------------------
-!
-         INTEGER       :: nS
-         REAL(KIND=RP) :: x(2), xs(2,nS)
-!
-!        ---------------
-!        Local variables
-!        ---------------
-!
-         INTEGER           :: i, j
-         INTEGER, EXTERNAL :: Loop
-
-         pointInPolygon = .FALSE.
-         DO i = 1, nS
-            j = Loop(i+1, nS)
-            IF ( (xs(2,i) > x(2)) .NEQV. (xs(2,j) > x(2)) )     THEN
-               IF ( x(1) < xs(1,i) + (x(2) - xs(2,i))*(xs(1,j) - xs(1,i))/(xs(2,j) - xs(2,i)) )     THEN
-                  pointInPolygon = .NOT.pointInPolygon
-               END IF
-            END IF
-         END DO
-      END FUNCTION pointInPolygon
-!
-!////////////////////////////////////////////////////////////////////////
 !
       INTEGER FUNCTION sideCurveIndex( m, nc, side, ccw )
          IMPLICIT NONE
@@ -6212,7 +6148,8 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE InterfaceCurveSizes( sizer, sizes, oneSided, isCrack, crackPiece, xs, nS, nPer, nCurves, turnMax, &
+      SUBROUTINE InterfaceCurveSizes( sizer, sizes, oneSided, isCrack, crackMirror, crackJunction, xs, nS, nPer, nCurves, &
+                                      turnMax, &
                                       xOther, nOther, &
                                       hs, hBand, isFeature )
          IMPLICIT NONE
@@ -6255,7 +6192,7 @@
          TYPE (QuadTreeSizes), TARGET  :: sizes
          LOGICAL       :: oneSided, isCrack
          INTEGER       :: nS, nPer, nCurves, nOther
-         INTEGER       :: crackPiece(nCurves)
+         INTEGER       :: crackMirror(nCurves), crackJunction(nCurves)
          REAL(KIND=RP) :: xs(2,nS), turnMax, xOther(2,*), hs(nS), hBand(nS)
          LOGICAL       :: isFeature(nS)
 !
@@ -6270,8 +6207,7 @@
          REAL(KIND=RP) :: reach, xMin(2), xMax(2), perimeter, aSize, x3(3), u(2), v(2), d, dArc, turnSum, covered, dFwd, dBack
          INTEGER       :: i, j, k, iter, stride, nFeatures, kFwd, kBack
          INTEGER       :: featureCount(0:nS), stepsForward(nS), stepsBack(nS), mirror(nS), iM, jM, iC, iCm
-         INTEGER       :: nNodes, nJunctions, m
-         INTEGER      , ALLOCATABLE :: nodeOfCurve(:), passes(:)
+         INTEGER       :: nJunctions, m
          REAL(KIND=RP), ALLOCATABLE :: junctionDist(:,:)
          REAL(KIND=RP) :: turnBefore(0:nS)
          INTEGER       :: leafGrid
@@ -6393,8 +6329,8 @@
 !        On a crack, the mirror of sample i is the same point on the other
 !        face. Sample i is on the curve iC = (i-1)/nPer + 1 at the
 !        parameter (k-1)/nPer, k = i - (iC-1)*nPer. Its mirror is on the
-!        curve iCm of the same piece backward, at 1 - (k-1)/nPer, which for
-!        k = 1 is the start of the curve after iCm.
+!        curve iCm = crackMirror(iC) of the same piece backward, at
+!        1 - (k-1)/nPer, which for k = 1 is the start of the curve after iCm.
 !        ---------------------------------------------------------------
 !
          DO i = 1, nS
@@ -6404,11 +6340,8 @@
             DO i = 1, nS
                iC = (i-1)/nPer + 1
                k  = i - (iC-1)*nPer
-               IF ( crackPiece(iC) == 0 )     CYCLE ! On the outer boundary, not on a crack
-               DO iCm = 1, nCurves
-                  IF ( crackPiece(iCm) == -crackPiece(iC) )     EXIT
-               END DO
-               IF ( iCm > nCurves )     CYCLE
+               iCm = crackMirror(iC)
+               IF ( iCm == 0 )     CYCLE ! Not on a crack, or the other face is on another chain
                IF ( k == 1 )     THEN
                   mirror(i) = MODULO(iCm, nCurves)*nPer + 1
                ELSE
@@ -6423,45 +6356,19 @@
 !        are close in the network of cracks even when they are far apart
 !        along the chain. junctionDist(m,i) is the distance along the
 !        chain from sample i to the nearest pass of junction m. The curves
-!        start at the passes.
+!        start at the passes (crackJunction).
 !        ---------------------------------------------------------------
 !
-         nJunctions = 0
-         IF ( isCrack )     THEN
-            ALLOCATE( nodeOfCurve(nCurves), passes(nCurves) )
-            nNodes = 0
-            DO iC = 1, nCurves
-               nodeOfCurve(iC) = 0
-               DO iCm = 1, iC - 1
-                  IF ( NORM2(xs(:,(iCm-1)*nPer+1) - xs(:,(iC-1)*nPer+1)) <= 1.0E-9_RP*perimeter )     THEN
-                     nodeOfCurve(iC) = nodeOfCurve(iCm)
-                     EXIT
-                  END IF
-               END DO
-               IF ( nodeOfCurve(iC) == 0 )     THEN
-                  nNodes          = nNodes + 1
-                  nodeOfCurve(iC) = nNodes
-               END IF
-            END DO
-            passes = 0
-            DO iC = 1, nCurves
-               passes(nodeOfCurve(iC)) = passes(nodeOfCurve(iC)) + 1
-            END DO
-            DO j = 1, nNodes
-               IF ( passes(j) > 1 )     nJunctions = nJunctions + 1
-            END DO
-            ALLOCATE( junctionDist(MAX(1,nJunctions), nS) )
+         nJunctions = MAXVAL(crackJunction)
+         IF ( nJunctions > 0 )     THEN
+            ALLOCATE( junctionDist(nJunctions, nS) )
             junctionDist = HUGE(1.0_RP)
-            m = 0
-            DO j = 1, nNodes
-               IF ( passes(j) < 2 )     CYCLE
-               m = m + 1
-               DO iC = 1, nCurves
-                  IF ( nodeOfCurve(iC) /= j )     CYCLE
-                  DO i = 1, nS
-                     d = MODULO(ABS(arc(i) - arc((iC-1)*nPer+1)), perimeter)
-                     junctionDist(m,i) = MIN(junctionDist(m,i), MIN(d, perimeter - d))
-                  END DO
+            DO iC = 1, nCurves
+               m = crackJunction(iC)
+               IF ( m == 0 )     CYCLE
+               DO i = 1, nS
+                  d = MODULO(ABS(arc(i) - arc((iC-1)*nPer+1)), perimeter)
+                  junctionDist(m,i) = MIN(junctionDist(m,i), MIN(d, perimeter - d))
                END DO
             END DO
          END IF

@@ -41,6 +41,7 @@
       USE SMLineClass
       USE SMEllipticArcClass
       USE SMCurvePieceClass
+      USE Geometry, ONLY: pointInPolygon
       USE CurveSweepClass
       USE FTValueDictionaryClass
       USE ErrorTypesModule
@@ -802,8 +803,10 @@
          INTEGER       :: nChains, nC, nB, nCurves, nNodes, nH, nP, nWalks, maxNodes, maxH
          INTEGER       :: a, c, c1, c2, cBest, h, h0, hNext, j, j1, j2, k, m, nA, nB2, side, nT, w
          INTEGER       :: nInnerWalks, nInnerComponents, nParts
-         CHARACTER(LEN=SM_CURVE_NAME_LENGTH) :: baseName
-         LOGICAL       :: changed, boundaryForward, fromBox, touched, isBoundaryCurve
+         CHARACTER(LEN=SM_CURVE_NAME_LENGTH) :: baseName, pieceName
+         LOGICAL       :: changed, boundaryForward, fromBox, touched, isBoundaryCurve, forward
+         REAL(KIND=RP) :: t0, t1
+         INTEGER       :: nSides
 
          nChains = crackChains % COUNT()
          IF ( nChains == 0 )     RETURN
@@ -997,7 +1000,7 @@
                tb = tSplit(j+1,c)
                IF ( .NOT.isBoundaryCurve .AND. nB > 0 )     THEN
                   p = curves(c) % curve % positionAt(0.5_RP*(ta + tb))
-                  IF ( .NOT.pointInCrackPolygon(p, polygon) )     CYCLE
+                  IF ( .NOT.pointInPolygon(p(1:2), polygon, SIZE(polygon, 2)) )     CYCLE
                END IF
                CALL AddCrackNode( xNode, nNodes, curves(c) % curve % positionAt(ta), tol, nA )
                CALL AddCrackNode( xNode, nNodes, curves(c) % curve % positionAt(tb), tol, nB2 )
@@ -1008,52 +1011,52 @@
                                                  typ    = FT_ERROR_FATAL)
                   RETURN
                END IF
-               IF ( isBoundaryCurve )     THEN
+!
+!              A piece of the outer boundary has one half edge, a piece of
+!              a crack two, forward (face _1) and backward (face _2)
+!
+               nSides = 1
+               IF ( .NOT.isBoundaryCurve )     THEN
+                  nP     = nP + 1
+                  nSides = 2
+               END IF
+               DO side = 1, nSides
                   nH = nH + 1
-                  ALLOCATE(piece)
-                  IF ( boundaryForward )     THEN
-                     CALL piece % initWithCurvePiece( curves(c) % curve, ta, tb, xNode(:,nA), xNode(:,nB2), &
-                                                      TRIM(baseName), self % curveCount + 1 )
+                  IF ( isBoundaryCurve )     THEN
+                     forward       = boundaryForward
+                     pieceName     = baseName
+                     reverseOf(nH) = 0
+                     pieceOf(nH)   = 0
+                  ELSE IF ( side == 1 )     THEN
+                     forward       = .TRUE.
+                     pieceName     = TRIM(baseName) // "_1"
+                     reverseOf(nH) = nH + 1
+                     pieceOf(nH)   = nP
+                  ELSE
+                     forward       = .FALSE.
+                     pieceName     = TRIM(baseName) // "_2"
+                     reverseOf(nH) = nH - 1
+                     pieceOf(nH)   = -nP
+                  END IF
+                  IF ( forward )     THEN
                      tailNode(nH) = nA
                      headNode(nH) = nB2
+                     t0           = ta
+                     t1           = tb
                   ELSE
-                     CALL piece % initWithCurvePiece( curves(c) % curve, tb, ta, xNode(:,nB2), xNode(:,nA), &
-                                                      TRIM(baseName), self % curveCount + 1 )
                      tailNode(nH) = nB2
                      headNode(nH) = nA
+                     t0           = tb
+                     t1           = ta
                   END IF
+                  ALLOCATE(piece)
+                  CALL piece % initWithCurvePiece( curves(c) % curve, t0, t1, xNode(:,tailNode(nH)), xNode(:,headNode(nH)), &
+                                                   TRIM(pieceName), self % curveCount + 1 )
                   self % curveCount = self % curveCount + 1
                   halfEdges(nH) % piece => piece
                   curveOf(nH)    = c
-                  reverseOf(nH)  = 0
-                  pieceOf(nH)    = 0
-                  onBoundary(nH) = .TRUE.
-               ELSE
-                  nP = nP + 1
-                  DO side = 1, 2
-                     nH = nH + 1
-                     ALLOCATE(piece)
-                     IF ( side == 1 )     THEN
-                        CALL piece % initWithCurvePiece( curves(c) % curve, ta, tb, xNode(:,nA), xNode(:,nB2), &
-                                                         TRIM(baseName) // "_1", self % curveCount + 1 )
-                        tailNode(nH)  = nA
-                        headNode(nH)  = nB2
-                        reverseOf(nH) = nH + 1
-                        pieceOf(nH)   = nP
-                     ELSE
-                        CALL piece % initWithCurvePiece( curves(c) % curve, tb, ta, xNode(:,nB2), xNode(:,nA), &
-                                                         TRIM(baseName) // "_2", self % curveCount + 1 )
-                        tailNode(nH)  = nB2
-                        headNode(nH)  = nA
-                        reverseOf(nH) = nH - 1
-                        pieceOf(nH)   = -nP
-                     END IF
-                     self % curveCount = self % curveCount + 1
-                     halfEdges(nH) % piece => piece
-                     curveOf(nH)    = c
-                     onBoundary(nH) = .FALSE.
-                  END DO
-               END IF
+                  onBoundary(nH) = isBoundaryCurve
+               END DO
             END DO
          END DO
          DO h = 1, nH
@@ -1182,16 +1185,8 @@
                                                     " INTERFACE_BOUNDARY for a closed curve, and check that"     // &
                                                     " cracks that should not touch are not too close",           &
                                            typ    = FT_ERROR_FATAL)
-            DO h = 1, nH
-               IF ( tailNode(h) == 0 )     CYCLE
-               obj => halfEdges(h) % piece
-               CALL release(obj)
-            END DO
-            IF ( fromBox )     THEN
-               obj => boundary
-               CALL release(obj)
-            END IF
-            RETURN
+            nWalks  = 0       ! Make no chains, only release the pieces below
+            touched = .FALSE.
          END IF
 !
 !        ------------------------------------------------------------
@@ -1209,17 +1204,10 @@
             dict => valueDictionaryFromObject(obj)
             ALLOCATE(chain)
             CALL chain % initChainWithNameAndID(openChain % curveName(), 0)
-            CALL AddWalkToChain( chain, halfEdges, pieceOf, walk(walkStart(w):walkStart(w) + walkLength(w) - 1) )
+            CALL AddWalkToChain( chain, halfEdges, pieceOf, tailNode, walk(walkStart(w):walkStart(w) + walkLength(w) - 1) )
             CALL SetChainOptimizationParameters(chain, dict)
             CALL chain % complete(innerOrOuterCurve = INNER, chainMustClose = .TRUE.)
-            IF ( .NOT.ASSOCIATED(self % innerBoundaries) )     THEN
-               ALLOCATE( self % innerBoundaries )
-               CALL self % innerBoundaries % init()
-            END IF
-            obj => chain
-            CALL self % innerBoundaries % add(obj)
-            CALL release(obj)
-            self % numberOfInnerCurves = self % numberOfInnerCurves + 1
+            CALL AddInnerBoundaryChain( self, chain )
          END DO
 !
 !        ----------------------------------------------------------------
@@ -1244,7 +1232,7 @@
                   CALL chain % initChainWithNameAndID(baseName, 0)
                   chain % isRegion = .TRUE.
                END IF
-               CALL AddWalkToChain( chain, halfEdges, pieceOf, walk(walkStart(w):walkStart(w) + walkLength(w) - 1) )
+               CALL AddWalkToChain( chain, halfEdges, pieceOf, tailNode, walk(walkStart(w):walkStart(w) + walkLength(w) - 1) )
                CALL SetChainOptimizationParameters(chain, dict)
                CALL chain % complete(innerOrOuterCurve = OUTER, chainMustClose = .TRUE.)
                IF ( nParts == 1 )     THEN
@@ -1256,14 +1244,7 @@
                   self % numberOfOuterCurves  =  1
                   self % outerBoundaryFromBox =  fromBox
                ELSE
-                  IF ( .NOT.ASSOCIATED(self % innerBoundaries) )     THEN
-                     ALLOCATE( self % innerBoundaries )
-                     CALL self % innerBoundaries % init()
-                  END IF
-                  obj => chain
-                  CALL self % innerBoundaries % add(obj)
-                  CALL release(obj)
-                  self % numberOfInnerCurves = self % numberOfInnerCurves + 1
+                  CALL AddInnerBoundaryChain( self, chain )
                END IF
             END DO
          END IF
@@ -1282,25 +1263,74 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE AddWalkToChain( chain, halfEdges, pieceOf, walk )
+      SUBROUTINE AddInnerBoundaryChain( self, chain )
+         IMPLICIT NONE
+!
+!        ----------------------------------------------------------
+!        Add a chain made by ConstructCrackNetworks to the inner
+!        boundaries, which then own it
+!        ----------------------------------------------------------
+!
+         CLASS(SMModel)                 :: self
+         CLASS(SMChainedCurve), POINTER :: chain
+         CLASS(FTObject)      , POINTER :: obj
+
+         IF ( .NOT.ASSOCIATED(self % innerBoundaries) )     THEN
+            ALLOCATE( self % innerBoundaries )
+            CALL self % innerBoundaries % init()
+         END IF
+         obj => chain
+         CALL self % innerBoundaries % add(obj)
+         CALL release(obj)
+         self % numberOfInnerCurves = self % numberOfInnerCurves + 1
+      END SUBROUTINE AddInnerBoundaryChain
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      SUBROUTINE AddWalkToChain( chain, halfEdges, pieceOf, tailNode, walk )
          IMPLICIT NONE
 !
 !        -------------------------------------------------------------
 !        Add the pieces of a walk of ConstructCrackNetworks to a chain
-!        and mark it as a crack chain, with the piece number of each
+!        and mark it as a crack chain, with for each curve the piece
+!        number, the curve of the other face of the piece in the chain
+!        (crackMirror, 0 if it is on another chain or the curve is on
+!        the outer boundary), and the junction at its start
+!        (crackJunction, numbered 1, 2, ... for the nodes that the walk
+!        passes more than once, else 0)
 !        -------------------------------------------------------------
 !
          CLASS(SMChainedCurve), POINTER :: chain
          TYPE(CurvePieceWrapper)        :: halfEdges(:)
-         INTEGER                        :: pieceOf(:), walk(:)
+         INTEGER                        :: pieceOf(:), tailNode(:), walk(:)
          CLASS(SMCurve), POINTER :: curve
-         INTEGER                 :: k
+         INTEGER                 :: k, m, n, nJunctions
 
-         ALLOCATE( chain % crackPiece(SIZE(walk)) )
-         DO k = 1, SIZE(walk)
+         n = SIZE(walk)
+         ALLOCATE( chain % crackPiece(n), chain % crackMirror(n), chain % crackJunction(n) )
+         DO k = 1, n
             curve => halfEdges(walk(k)) % piece
             CALL chain % addCurve(curve)
             chain % crackPiece(k) = pieceOf(walk(k))
+         END DO
+         chain % crackMirror   = 0
+         chain % crackJunction = 0
+         nJunctions            = 0
+         DO k = 1, n
+            DO m = 1, n
+               IF ( m == k )     CYCLE
+               IF ( chain % crackPiece(k) /= 0 .AND. chain % crackPiece(m) == -chain % crackPiece(k) )     THEN
+                  chain % crackMirror(k) = m
+               END IF
+               IF ( tailNode(walk(m)) == tailNode(walk(k)) )     THEN
+                  IF ( m < k )     THEN
+                     chain % crackJunction(k) = chain % crackJunction(m)
+                  ELSE IF ( chain % crackJunction(k) == 0 )     THEN
+                     nJunctions               = nJunctions + 1
+                     chain % crackJunction(k) = nJunctions
+                  END IF
+               END IF
+            END DO
          END DO
          chain % isCrack = .TRUE.
       END SUBROUTINE AddWalkToChain
@@ -1344,29 +1374,6 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      LOGICAL FUNCTION pointInCrackPolygon( x, polygon )
-         IMPLICIT NONE
-!
-!        ---------------------------------------------------------
-!        Whether x is inside the closed polygon (crossing number)
-!        ---------------------------------------------------------
-!
-         REAL(KIND=RP) :: x(3), polygon(:,:)
-         INTEGER       :: j, k, n
-         REAL(KIND=RP) :: xc
-
-         pointInCrackPolygon = .FALSE.
-         n = SIZE(polygon, 2)
-         DO j = 1, n
-            k = MODULO(j, n) + 1
-            IF ( (polygon(2,j) > x(2)) .NEQV. (polygon(2,k) > x(2)) )     THEN
-               xc = polygon(1,j) + (x(2) - polygon(2,j))*(polygon(1,k) - polygon(1,j))/(polygon(2,k) - polygon(2,j))
-               IF ( x(1) < xc )     pointInCrackPolygon = .NOT.pointInCrackPolygon
-            END IF
-         END DO
-      END FUNCTION pointInCrackPolygon
-!
-!////////////////////////////////////////////////////////////////////////
 !
       LOGICAL FUNCTION isNearCrackEnd( x, xStart, xEnd, tol )
          IMPLICIT NONE
@@ -1381,22 +1388,6 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      INTEGER FUNCTION reverseHalfEdge( h )
-         IMPLICIT NONE
-!
-!        --------------------------------------------------------------
-!        Half edges 2e-1 and 2e go along piece e forward and backward
-!        --------------------------------------------------------------
-!
-         INTEGER :: h
-         IF ( MODULO(h, 2) == 1 )     THEN
-            reverseHalfEdge = h + 1
-         ELSE
-            reverseHalfEdge = h - 1
-         END IF
-      END FUNCTION reverseHalfEdge
-!
-!////////////////////////////////////////////////////////////////////////
 !
       REAL(KIND=RP) FUNCTION nearestCurveParameter( curve, xs, nSamples, x )
          IMPLICIT NONE

@@ -119,6 +119,8 @@
          LOGICAL                             :: isCrack    ! A closed chain around cracks (CRACK_BOUNDARIES block)
          LOGICAL                             :: isRegion   ! An inner chain with the mesh inside: a part of the domain cut off by cracks
          INTEGER, DIMENSION(:), ALLOCATABLE  :: crackPiece ! Of a crack, per curve: +p/-p for piece p forward/backward
+         INTEGER, DIMENSION(:), ALLOCATABLE  :: crackMirror   ! Per curve: the curve of the other face in this chain, else 0
+         INTEGER, DIMENSION(:), ALLOCATABLE  :: crackJunction ! Per curve: junction at its start if passed more than once, else 0
 !
 !        ========
          CONTAINS

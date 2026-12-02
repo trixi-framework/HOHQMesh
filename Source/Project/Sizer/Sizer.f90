@@ -1551,9 +1551,9 @@
 !
 !     ---------------------------------------------------------------
 !     On a chain around cracks, every piece of a crack is traversed
-!     twice, once on each face (crackPiece = +p and -p). The point at
-!     the fraction f of the arc length of a curve is at the fraction
-!     1 - f of the curve of the other face. Save the arc length of
+!     twice, once on each face (crackMirror gives the curve of the
+!     other face). The point at the fraction f of the arc length of a
+!     curve is at the fraction 1 - f of the curve of the other face. Save the arc length of
 !     that mirror point, and two point spacings of the curve as the
 !     slack for comparing arc lengths (the two faces are segmented
 !     separately). Not on a crack: mirrorArc = -1.
@@ -1564,9 +1564,8 @@
       TYPE(ChainPoints)                     :: points
       INTEGER      , ALLOCATABLE :: first(:), last(:)
       REAL(KIND=RP), ALLOCATABLE :: arcStart(:), arcLen(:)
-      INTEGER      , ALLOCATABLE :: node(:), passes(:)
       REAL(KIND=RP)              :: f
-      INTEGER                    :: n, l, lm, nCurves, nJunctions, j, k
+      INTEGER                    :: n, l, lm, nCurves, j
 
       IF ( ALLOCATED(points % mirrorArc) )    DEALLOCATE(points % mirrorArc)
       IF ( ALLOCATED(points % mirrorSlack) )  DEALLOCATE(points % mirrorSlack)
@@ -1590,11 +1589,8 @@
       END DO
       DO n = 1, points % count
          l = points % segmentIndex(n)
-         IF ( chain % crackPiece(l) == 0 )     CYCLE ! On the outer boundary, not on a crack
-         DO lm = 1, nCurves
-            IF ( chain % crackPiece(lm) == -chain % crackPiece(l) )     EXIT
-         END DO
-         IF ( lm > nCurves )     CYCLE
+         lm = chain % crackMirror(l)
+         IF ( lm == 0 )     CYCLE ! Not on a crack, or the other face is on another chain
          IF ( arcLen(l) <= 0.0_RP )     CYCLE
          f = (points % arcLength(n) - arcStart(l))/arcLen(l)
          points % mirrorArc(n)   = arcStart(lm) + (1.0_RP - f)*arcLen(lm)
@@ -1606,44 +1602,18 @@
 !     each two cracks. Points near the junction on different pieces
 !     are close in the network of cracks even when they are far apart
 !     along the chain. Save the distance along the chain from each point
-!     to the nearest pass of each junction (the curves start there).
+!     to the nearest pass of each junction (crackJunction: the curves
+!     start there).
 !     ----------------------------------------------------------------
 !
-      ALLOCATE( node(nCurves), passes(nCurves) )
-      nJunctions = 0
-      DO l = 1, nCurves
-         node(l) = 0
-         DO lm = 1, l - 1
-            IF ( NORM2(points % x(1:2,first(lm)) - points % x(1:2,first(l))) <= 1.0E-9_RP*points % totalLength )     THEN
-               node(l) = node(lm)
-               EXIT
-            END IF
-         END DO
-         IF ( node(l) == 0 )     THEN
-            nJunctions = nJunctions + 1
-            node(l)    = nJunctions
-         END IF
-      END DO
-      passes = 0
-      DO l = 1, nCurves
-         passes(node(l)) = passes(node(l)) + 1
-      END DO
-      k = 0
-      DO j = 1, nJunctions
-         IF ( passes(j) > 1 )     k = k + 1
-      END DO
-      ALLOCATE( points % junctionDist(k, points % count) )
+      ALLOCATE( points % junctionDist(MAXVAL(chain % crackJunction), points % count) )
       points % junctionDist = HUGE(1.0_RP)
-      k = 0
-      DO j = 1, nJunctions
-         IF ( passes(j) < 2 )     CYCLE
-         k = k + 1
-         DO l = 1, nCurves
-            IF ( node(l) /= j )     CYCLE
-            DO n = 1, points % count
-               points % junctionDist(k,n) = MIN(points % junctionDist(k,n), &
-                                                closedArcDistance(points % arcLength(n), arcStart(l), points % totalLength))
-            END DO
+      DO l = 1, nCurves
+         j = chain % crackJunction(l)
+         IF ( j == 0 )     CYCLE
+         DO n = 1, points % count
+            points % junctionDist(j,n) = MIN(points % junctionDist(j,n), &
+                                             closedArcDistance(points % arcLength(n), arcStart(l), points % totalLength))
          END DO
       END DO
       END SUBROUTINE SetCrackMirrors

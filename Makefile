@@ -957,6 +957,7 @@ FTObjectClass.o
 	$(FC) -c $(FFLAGS) $(INCLUDES) -o $@ $(HOHQMESHPATH)/Source/MeshObjects/SMMeshObjects.f90
 
 SMModel.o :$(HOHQMESHPATH)/Source/Project/Model/SMModel.f90 \
+Geometry.o \
 SMCurvePiece.o \
 Encoder.o \
 FTLinkedListClass.o \
