@@ -85,7 +85,7 @@
 !
 !     How a front node of a paving row is meshed (see PaveRowOnce)
 !
-      INTEGER, PARAMETER, PRIVATE :: SIDE_NODE = 0, WEDGE = 1, FAN3 = 2, IN_WEDGE = 3
+      INTEGER, PARAMETER, PRIVATE :: SIDE_NODE = 0, WEDGE = 1, FAN3 = 2, IN_WEDGE = 3, FAN4 = 4, TRANS1 = 5, TRANS2 = 6
 !
 !     Element sizes along a chord of a fill (see chordSpacing): the
 !     number of samples, and how fast the sizes grow from its ends
@@ -353,7 +353,7 @@
 !     Local variables
 !     ---------------
 !
-      LOGICAL                      :: paved
+      LOGICAL                      :: paved, graded
       REAL(KIND=RP), ALLOCATABLE   :: xs(:,:), hs(:), hBand(:)
       LOGICAL      , ALLOCATABLE   :: isFeature(:)
       TYPE (QuadTreeGrid), POINTER :: grid      => NULL()
@@ -697,10 +697,12 @@
          chain => chainOfList( model, list )
          IF ( j == idOfOuterBoundary )     THEN
             IF ( .NOT. (model % outerPaving .OR. chain % isCrack) )     CYCLE
+            graded = model % outerGraded
          ELSE
             IF ( .NOT. (model % innerPaving .OR. chain % isCrack) )     CYCLE
+            graded = model % innerGraded
          END IF
-         CALL PaveInterface( mesh, model, sizer, cellSizes, list, paved, oneSided = .TRUE. )
+         CALL PaveInterface( mesh, model, sizer, cellSizes, list, paved, oneSided = .TRUE., graded = graded )
          IF ( .NOT.paved .AND. printMessage )     CALL ReportPavingFallback( model, list, isInterface = .FALSE. )
          IF ( .NOT.paved .AND. chain % isCrack )     THEN
             errorCode = CRACK_PAVING_ERROR_CODE
@@ -723,7 +725,7 @@
 !
             paved = .FALSE.
             IF ( model % interfacePaving )     THEN
-               CALL PaveInterface( mesh, model, sizer, cellSizes, list, paved, oneSided = .FALSE. )
+               CALL PaveInterface( mesh, model, sizer, cellSizes, list, paved, oneSided = .FALSE., graded = .FALSE. )
                IF ( .NOT.paved .AND. printMessage )     CALL ReportPavingFallback( model, list, isInterface = .TRUE. )
             END IF
             IF ( .NOT.paved )     CALL MoveInterfaceNodesToImages( list, model )
@@ -4263,10 +4265,10 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE PaveInterface( mesh, model, sizer, sizes, list, paved, oneSided )
+      SUBROUTINE PaveInterface( mesh, model, sizer, sizes, list, paved, oneSided, graded )
          IMPLICIT NONE
 !
-!        -------------------------------------------------------------------
+!        -----------------------------------------------------------------
 !        Pave the band around an interface chain (PaveInterfaceWithBand),
 !        when model % interfacePaving is set. The width of the band suited
 !        to a chain depends on its size and its neighbors. So plan the
@@ -4276,7 +4278,13 @@
 !        the width, so they are found once. For an outer or inner
 !        boundary (oneSided), the sizes along the curve and in the fill
 !        come from the cell sizes of the quadtree grid.
-!        -------------------------------------------------------------------
+!        A graded boundary (paving = GRADED) gets a band that is
+!        paveGradedBandFactor times wider, so that the fill grades the
+!        elements from the boundary out to the background mesh over a
+!        longer distance. If no width of the wider band can be paved,
+!        e.g. because it reaches another curve, the normal band is
+!        tried.
+!        -----------------------------------------------------------------
 !
          TYPE (SMMesh)      , POINTER :: mesh
          TYPE (SMModel)     , POINTER :: model
@@ -4285,6 +4293,7 @@
          CLASS(FTLinkedList), POINTER :: list
          LOGICAL                      :: paved
          LOGICAL                      :: oneSided
+         LOGICAL                      :: graded
 !
 !        ---------------
 !        Local variables
@@ -4293,20 +4302,28 @@
          INTEGER, PARAMETER           :: NUMBER_OF_WIDTHS = 3
          REAL(KIND=RP), PARAMETER     :: BAND_SCALES(NUMBER_OF_WIDTHS) = [1.0_RP, 4.0_RP/3.0_RP, 1.5_RP]
          TYPE(PavePlan)               :: plan, bestPlan
-         INTEGER                      :: try
+         INTEGER                      :: try, pass
+         REAL(KIND=RP)                :: widen
          REAL(KIND=RP), ALLOCATABLE   :: xs(:,:), hs(:), hBand(:)
          LOGICAL      , ALLOCATABLE   :: isFeature(:)
 
          CALL SampleInterfaceChain( mesh, model, sizer, sizes, oneSided, list, xs, hs, hBand, isFeature )
          IF ( ALLOCATED(crackFaceHs) )     CALL MatchCrackFaceSizes( model, list, hs, hBand, gather = .FALSE. )
-         DO try = 1, NUMBER_OF_WIDTHS
-            CALL PaveInterfaceWithBand( mesh, model, sizes, list, xs, hs, hBand, isFeature, BAND_SCALES(try), oneSided, plan )
-            IF ( .NOT.plan % ok )     CYCLE
-            IF ( .NOT.bestPlan % ok )     THEN
-               CALL MovePavePlan( plan, bestPlan )
-            ELSE IF ( plan % score > bestPlan % score )     THEN
-               CALL MovePavePlan( plan, bestPlan )
-            END IF
+         widen = 1.0_RP
+         IF ( oneSided .AND. graded )     widen = paveGradedBandFactor
+         DO pass = 1, 2
+            DO try = 1, NUMBER_OF_WIDTHS
+               CALL PaveInterfaceWithBand( mesh, model, sizes, list, xs, hs, hBand, isFeature, widen*BAND_SCALES(try), &
+                                           BAND_SCALES(try) > 1.0_RP, oneSided, graded, plan )
+               IF ( .NOT.plan % ok )     CYCLE
+               IF ( .NOT.bestPlan % ok )     THEN
+                  CALL MovePavePlan( plan, bestPlan )
+               ELSE IF ( plan % score > bestPlan % score )     THEN
+                  CALL MovePavePlan( plan, bestPlan )
+               END IF
+            END DO
+            IF ( bestPlan % ok .OR. widen <= 1.0_RP )     EXIT
+            widen = 1.0_RP
          END DO
          paved = bestPlan % ok
          IF ( paved )     CALL CommitPavePlan( mesh, model, bestPlan )
@@ -4617,7 +4634,8 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE PaveInterfaceWithBand( mesh, model, sizes, list, xs, hs, hBand, isFeature, bandScale, oneSided, plan )
+      SUBROUTINE PaveInterfaceWithBand( mesh, model, sizes, list, xs, hs, hBand, isFeature, bandScale, widerBand, &
+                                        oneSided, graded, plan )
          IMPLICIT NONE
 !
 !        ---------------------------------------------------------------
@@ -4632,7 +4650,9 @@
 !             at each joint and corner. Both sides share them.
 !          3. Pave one row of elements on each side. A curve node gets one
 !             element (a wedge) if its angle is below wedgeAngle, three if
-!             it is above fanAngle, two otherwise.
+!             it is above fanAngle, four if it is above paveFan4Angle, two
+!             otherwise. A graded one-sided chain gets a second row
+!             (PaveSecondRow).
 !          4. Fill the gap between each new front and the remaining
 !             elements by cutting it into polygons and splitting those.
 !             For a one-sided chain, the cuts get the element sizes of
@@ -4650,7 +4670,9 @@
          REAL(KIND=RP)                :: xs(:,:), hs(:), hBand(:)
          LOGICAL                      :: isFeature(:)
          REAL(KIND=RP)                :: bandScale
+         LOGICAL                      :: widerBand  ! Wider than the default: must not reach another curve
          LOGICAL                      :: oneSided
+         LOGICAL                      :: graded     ! paving = GRADED
          TYPE(PavePlan), INTENT(OUT)  :: plan
 !
 !        ---------------
@@ -4863,7 +4885,7 @@
                END IF
             END DO
          END DO
-         IF ( bandScale > 1.0_RP .AND. ANY(removed .AND. onOtherCurve) )     THEN
+         IF ( widerBand .AND. ANY(removed .AND. onOtherCurve) )     THEN
             DEALLOCATE(seq)
             RETURN
          END IF
@@ -5158,7 +5180,7 @@
 !        ------------------------------------------------------------
 !
          maxN = 40*(nc + nF) + 100
-         ALLOCATE( sx(2,maxN,2), quads(4,maxN,2), newFront(4*nc,2) )
+         ALLOCATE( sx(2,maxN,2), quads(4,maxN,2), newFront(maxN,2) )
          nQ   = 0
          nNew = 0
          DO side = 1, 2
@@ -5185,6 +5207,10 @@
             IF ( .NOT.ok )     THEN
                DEALLOCATE(seq)
                RETURN
+            END IF
+            IF ( oneSided .AND. graded )     THEN
+               CALL PaveSecondRow( fillSizes, sx(:,:,side), nc, nfr(side), nAll(side), quads(:,:,side), nQ(side), &
+                                   newFront(:,side), nNew(side), wedgeAngle, fanAngle )
             END IF
          END DO
 
@@ -5239,6 +5265,236 @@
          DEALLOCATE(seq)
 
       END SUBROUTINE PaveInterfaceWithBand
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      SUBROUTINE PaveSecondRow( sizes, x, nc, nfr, nAll, quads, nQ, front, nFront, wedgeAngle, fanAngle )
+         IMPLICIT NONE
+!
+!        ---------------------------------------------------------------
+!        Paves a second row on the front of the first one along a
+!        boundary with paving = GRADED, paveRowGrowth times as high, so
+!        that the elements grow from the boundary toward the size of the
+!        quadtree cells (sizes). Only one: further rows only grow taller
+!        at the same front spacing (a 3-to-1 transition needs cells
+!        about 2.5 times the front spacing, which is rare beyond the
+!        second row), so they add elements without grading. The wide
+!        band does most of the grading.
+!
+!        The row is partial. A front edge gets a quad only where the
+!        front is still finer than the quadtree cells and there is room
+!        (ROOM_FACTOR row heights) before the band edge (the nodes
+!        x(:,nc+1:nc+nfr)). Runs of fewer than MIN_RUN edges are dropped.
+!        The row height is at most the cell size. Where three front
+!        edges are much shorter than the cells, they become one edge of
+!        the new front (3-to-1 transition). A new front node that comes
+!        closer to the band edge than its spacing switches off the front
+!        edges near it, and the row is paved again. If no row fits, the
+!        boundary keeps one row. The fill (FillBetweenLoops) meshes the
+!        rest of the band.
+!
+!        On return, front(1:nFront) is the new front, and the new nodes
+!        and quads are appended to x and quads.
+!        ---------------------------------------------------------------
+!
+         TYPE (QuadTreeSizes), POINTER :: sizes
+         REAL(KIND=RP) :: x(:,:), wedgeAngle, fanAngle
+         INTEGER       :: nc, nfr, nAll, nQ, nFront
+         INTEGER       :: quads(:,:), front(:)
+!
+!        ---------------
+!        Local variables
+!        ---------------
+!
+         INTEGER      , PARAMETER :: MIN_RUN = 3, MAX_ATTEMPTS = 8
+         REAL(KIND=RP), PARAMETER :: COARSEN_RATIO = 1.2_RP  ! Coarsen where 3 edges are below this many cells
+         REAL(KIND=RP), PARAMETER :: ROOM_FACTOR   = 2.0_RP  ! Room needed before the band edge, in row heights
+         REAL(KIND=RP), PARAMETER :: CLEARANCE     = 1.0_RP  ! Distance of new nodes to the band edge, in spacings
+         REAL(KIND=RP), ALLOCATABLE :: lx(:,:), hCap(:), sp(:), dEdge(:)
+         INTEGER      , ALLOCATABLE :: lq(:,:), lFront(:), map(:)
+         LOGICAL      , ALLOCATABLE :: coarsen(:), active(:), nodeOK(:)
+         INTEGER       :: nf, lAll, lnQ, lnNew, i, j, k, leafGrid, a, attempt, runStart, runLength, i0
+         REAL(KIND=RP) :: spc, d, rowScale, hEstimate
+         LOGICAL       :: ok, tooClose, accepted
+         INTEGER, EXTERNAL :: Loop
+
+         ALLOCATE( lx(2,SIZE(x,2)), lq(4,SIZE(quads,2)), lFront(SIZE(x,2)), map(SIZE(x,2)), coarsen(SIZE(x,2)), &
+                   hCap(SIZE(x,2)), active(SIZE(x,2)), nodeOK(SIZE(x,2)), sp(SIZE(x,2)), dEdge(SIZE(x,2)) )
+         nf = nFront
+         IF ( nf < 8 )                               RETURN
+         IF ( nf + nfr + 6*nf > SIZE(x,2) - nAll )   RETURN
+         IF ( 4*nf > SIZE(quads,2) - nQ )            RETURN
+!
+!        ------------------------------------------------------------
+!        Local copy: the front, then the band edge, then new nodes
+!        ------------------------------------------------------------
+!
+         DO i = 1, nf
+            lx(:,i) = x(:,front(i))
+            map(i)  = front(i)
+         END DO
+         DO i = 1, nfr
+            lx(:,nf+i) = x(:,nc+i)
+            map(nf+i)  = nc + i
+         END DO
+!
+!        --------------------------------------------------------
+!        Cell size, spacing and room before the band edge at each
+!        front node, and the edges that get a quad
+!        --------------------------------------------------------
+!
+         hCap     = HUGE(1.0_RP)
+         leafGrid = 0
+         DO i = 1, nf
+            IF ( ASSOCIATED(sizes) )     hCap(i) = quadTreeSizeAt( sizes, lx(:,i), leafGrid )
+            sp(i)     = 0.5_RP*(NORM2(lx(:,Loop(i+1,nf)) - lx(:,i)) + NORM2(lx(:,i) - lx(:,Loop(i-1,nf))))
+            dEdge(i)  = distanceToLoop( lx(:,i), lx(:,nf+1:nf+nfr), nfr )
+            hEstimate = MIN(paveRowGrowth*0.8_RP*sp(i), hCap(i))
+            nodeOK(i) = sp(i) < hCap(i) .AND. dEdge(i) >= ROOM_FACTOR*hEstimate
+         END DO
+         DO i = 1, nf
+            active(i) = nodeOK(i) .AND. nodeOK(Loop(i+1,nf))
+         END DO
+
+         accepted = .FALSE.
+         DO attempt = 1, MAX_ATTEMPTS
+!
+!           --------------------------------------
+!           Drop runs of fewer than MIN_RUN edges
+!           --------------------------------------
+!
+            IF ( .NOT.ALL(active(1:nf)) )     THEN
+               i0 = 0
+               DO i = 1, nf
+                  IF ( .NOT.active(i) )     THEN
+                     i0 = i
+                     EXIT
+                  END IF
+               END DO
+               runLength = 0
+               runStart  = 0
+               DO k = 1, nf + 1
+                  i = Loop(i0 + k, nf)
+                  IF ( active(i) .AND. k <= nf )     THEN
+                     IF ( runLength == 0 )     runStart = i
+                     runLength = runLength + 1
+                  ELSE
+                     IF ( runLength > 0 .AND. runLength < MIN_RUN )     THEN
+                        DO j = 0, runLength - 1
+                           active(Loop(runStart + j, nf)) = .FALSE.
+                        END DO
+                     END IF
+                     runLength = 0
+                  END IF
+               END DO
+            END IF
+            IF ( .NOT.ANY(active(1:nf)) )     EXIT
+!
+!           ---------------------------------------------------------
+!           3-to-1 transitions where three active edges are together
+!           shorter than COARSEN_RATIO cells
+!           ---------------------------------------------------------
+!
+            coarsen = .FALSE.
+            IF ( ASSOCIATED(sizes) )     THEN
+               j = 2
+               DO WHILE ( j <= nf - 2 )
+                  spc = 0.0_RP
+                  DO k = j - 1, j + 1
+                     spc = MAX(spc, NORM2(lx(:,k+1) - lx(:,k)))
+                  END DO
+                  IF ( 3.0_RP*spc <= COARSEN_RATIO*MINVAL(hCap(j-1:j+2)) .AND. ALL(active(j-1:j+1)) )     THEN
+                     coarsen(j) = .TRUE.
+                     j = j + 4
+                  ELSE
+                     j = j + 1
+                  END IF
+               END DO
+            END IF
+
+            rowScale = paveRowGrowth
+            DO
+               lAll = nf + nfr
+               CALL PaveRow( lx, nf, nfr, wedgeAngle, fanAngle, rowScale, .FALSE., lAll, lq, lnQ, lFront, lnNew, ok, &
+                             coarsen = coarsen(1:nf), hCap = hCap(1:nf), active = active(1:nf) )
+               IF ( ok .OR. rowScale <= 1.0_RP )     EXIT
+               rowScale = MAX(1.0_RP, 0.75_RP*rowScale)
+            END DO
+            IF ( .NOT.ok )     EXIT
+!
+!           ---------------------------------------------------------
+!           New front nodes too close to the band edge: switch off the
+!           front edges near them and pave the row again
+!           ---------------------------------------------------------
+!
+            tooClose = .FALSE.
+            DO i = 1, lnNew
+               a = lFront(i)
+               IF ( a <= nf + nfr )     CYCLE
+               spc = 0.5_RP*(NORM2(lx(:,lFront(Loop(i+1,lnNew))) - lx(:,a)) + &
+                             NORM2(lx(:,a) - lx(:,lFront(Loop(i-1,lnNew)))))
+               d   = distanceToLoop( lx(:,a), lx(:,nf+1:nf+nfr), nfr )
+               IF ( d < CLEARANCE*spc )     THEN
+                  tooClose = .TRUE.
+                  DO k = 1, nf
+                     IF ( NORM2(lx(:,k) - lx(:,a)) < 2.0_RP*spc )     THEN
+                        active(k)            = .FALSE.
+                        active(Loop(k-1,nf)) = .FALSE.
+                     END IF
+                  END DO
+               END IF
+            END DO
+            IF ( .NOT.tooClose )     THEN
+               accepted = .TRUE.
+               EXIT
+            END IF
+         END DO
+         IF ( .NOT.accepted )     RETURN
+!
+!        ----------------------------------
+!        Keep the row: new nodes and quads
+!        ----------------------------------
+!
+         DO i = nf + nfr + 1, lAll
+            nAll      = nAll + 1
+            x(:,nAll) = lx(:,i)
+            map(i)    = nAll
+         END DO
+         DO k = 1, lnQ
+            nQ          = nQ + 1
+            quads(:,nQ) = map(lq(:,k))
+         END DO
+         nFront = lnNew
+         DO i = 1, lnNew
+            front(i) = map(lFront(i))
+         END DO
+
+      END SUBROUTINE PaveSecondRow
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      REAL(KIND=RP) FUNCTION distanceToLoop( p, loopX, n )
+         IMPLICIT NONE
+!
+!        -------------------------------------------------------
+!        Distance from p to the closed polygon loopX(:,1:n)
+!        -------------------------------------------------------
+!
+         REAL(KIND=RP) :: p(2), loopX(:,:)
+         INTEGER       :: n
+         INTEGER       :: k
+         REAL(KIND=RP) :: v(2), w(2), s
+         INTEGER, EXTERNAL :: Loop
+
+         distanceToLoop = HUGE(1.0_RP)
+         DO k = 1, n
+            v = loopX(:,Loop(k+1,n)) - loopX(:,k)
+            w = p - loopX(:,k)
+            s = MAX(0.0_RP, MIN(1.0_RP, DOT_PRODUCT(w,v)/MAX(DOT_PRODUCT(v,v), TINY(s))))
+            distanceToLoop = MIN(distanceToLoop, NORM2(w - s*v))
+         END DO
+
+      END FUNCTION distanceToLoop
 !
 !////////////////////////////////////////////////////////////////////////
 !
@@ -5332,7 +5588,8 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE PaveRow( x, nf, nfr, wedgeAngle, fanAngle, rowScale, isCrack, nAll, quads, nQ, newFront, nNew, ok )
+      SUBROUTINE PaveRow( x, nf, nfr, wedgeAngle, fanAngle, rowScale, isCrack, nAll, quads, nQ, newFront, nNew, ok, &
+                          coarsen, hCap, active )
          IMPLICIT NONE
 !
 !        ---------------------------------------------------------------
@@ -5343,7 +5600,9 @@
 !        short edge later by a second sharp corner, the quad next to the
 !        wedge folds, whatever the row height. Then pave the row again
 !        without a wedge at that corner, so that the neighbor, if it is
-!        sharp enough, gets the wedge instead.
+!        sharp enough, gets the wedge instead. The optional arguments are
+!        for the second row of a graded boundary (PaveSecondRow), see
+!        PaveRowOnce.
 !        ---------------------------------------------------------------
 !
          REAL(KIND=RP) :: x(:,:), wedgeAngle, fanAngle, rowScale
@@ -5351,6 +5610,8 @@
          INTEGER       :: nf, nfr, nAll, nQ, nNew
          INTEGER       :: quads(:,:), newFront(:)
          LOGICAL       :: ok
+         LOGICAL      , OPTIONAL :: coarsen(:), active(:)
+         REAL(KIND=RP), OPTIONAL :: hCap(:)
 !
 !        ---------------
 !        Local variables
@@ -5365,7 +5626,7 @@
          DO attempt = 1, MAX_ATTEMPTS
             nAll = nAllStart
             CALL PaveRowOnce( x, nf, nfr, wedgeAngle, fanAngle, rowScale, isCrack, noWedge, nAll, quads, nQ, &
-                              newFront, nNew, ok, foldedWedge )
+                              newFront, nNew, ok, foldedWedge, coarsen, hCap, active )
             IF ( ok .OR. foldedWedge == 0 )     RETURN
             noWedge(foldedWedge) = .TRUE.
          END DO
@@ -5375,7 +5636,7 @@
 !////////////////////////////////////////////////////////////////////////
 !
       SUBROUTINE PaveRowOnce( x, nf, nfr, wedgeAngle, fanAngle, rowScale, isCrack, noWedge, nAll, quads, nQ, &
-                              newFront, nNew, ok, foldedWedge )
+                              newFront, nNew, ok, foldedWedge, coarsen, hCap, active )
          IMPLICIT NONE
 !
 !        ---------------------------------------------------------------
@@ -5384,13 +5645,26 @@
 !        of the remaining mesh, which the row must not cross. A front node
 !        with an angle below wedgeAngle is the corner of one wedge quad
 !        (and the row nodes of its neighbors merge), unless noWedge is set
-!        for it, one above fanAngle gets three quads, the others two. New
+!        for it, one above fanAngle gets three quads, one above
+!        paveFan4Angle four (e.g. the trailing edge of an airfoil, where a
+!        fan of three has a kite in the middle that points along the
+!        wake), the others two. New
 !        nodes are appended to x; newFront lists the nodes of the new
 !        front, region on its left. If the row fails because a quad folds
 !        next to a wedge, foldedWedge is the corner of that wedge, else 0.
 !        If isCrack, the front is a crack, a doubled curve with no area:
 !        its two sides lie on top of each other, and at each tip the front
 !        turns back on itself, a 360 degree corner.
+!
+!        For the second row of a graded boundary (PaveSecondRow):
+!          active(j): only the front edges from j to j+1 with active(j)
+!             get a quad. Where the row ends, the new front steps back to
+!             the old one along the side of the last quad.
+!          coarsen(j): edges j-1 to j+2 become one edge of the new front
+!             (a 3-to-1 transition of four quads), if the four nodes are
+!             side nodes on a nearly straight part of the front.
+!          hCap(j): the row height at j is at most hCap(j), but never less
+!             than the first row would have at j.
 !        ---------------------------------------------------------------
 !
          REAL(KIND=RP) :: x(:,:), wedgeAngle, fanAngle, rowScale
@@ -5398,13 +5672,21 @@
          INTEGER       :: nf, nfr, nAll, nQ, nNew, foldedWedge
          INTEGER       :: quads(:,:), newFront(:)
          LOGICAL       :: noWedge(nf), ok
+         LOGICAL      , OPTIONAL :: coarsen(:), active(:)
+         REAL(KIND=RP), OPTIONAL :: hCap(:)
 !
 !        ---------------
 !        Local variables
 !        ---------------
 !
          REAL(KIND=RP), PARAMETER :: DEG = 180.0_RP/PI
-         INTEGER       :: typ(nf), rowIdx(nf), s1(nf), s2(nf), jn(nf)
+         INTEGER       :: typ(nf), rowIdx(nf), s1(nf), s2(nf), jn(nf), fa(nf), fb(nf), j0, j2, j3
+         LOGICAL       :: act(nf), inRun(nf), runStart(nf), runEnd(nf), noEdge(nf)
+         REAL(KIND=RP) :: spScale(nf), hRow, hj(nf)
+         LOGICAL       :: changed, hasRow(nf)
+         INTEGER       :: sweep
+         REAL(KIND=RP), PARAMETER :: HEIGHT_RATIO = 1.25_RP  ! Further rows: height change between front nodes
+         REAL(KIND=RP), PARAMETER :: TRANSITION_TURN = 30.0_RP
          INTEGER       :: j, k, jp, jq, left, right, a1, a2, b1, b2
          REAL(KIND=RP) :: theta(nf), un(2), h, sp, dmin, phi, corners(2,4), rowDir(2), dk(2)
          REAL(KIND=RP) :: uPrev(2), uNext(2)
@@ -5431,11 +5713,29 @@
                IF ( DOT_PRODUCT(uPrev, uNext) > CRACK_TIP_COSINE )     theta(j) = 360.0_RP
             END DO
          END IF
+!
+!        -----------------------------------------------------------
+!        Edge j goes from node j to j+1. A node is inside a run of
+!        active edges (both of its edges active), starts or ends one,
+!        or has no active edge. Wedges, fans and transitions are only
+!        inside a run
+!        -----------------------------------------------------------
+!
+         act = .TRUE.
+         IF ( PRESENT(active) )     act = active(1:nf)
+         DO j = 1, nf
+            jp          = Loop(j-1,nf)
+            inRun(j)    = act(jp) .AND. act(j)
+            runStart(j) = .NOT.act(jp) .AND. act(j)
+            runEnd(j)   = act(jp) .AND. .NOT.act(j)
+            noEdge(j)   = .NOT.act(jp) .AND. .NOT.act(j)
+         END DO
          typ = SIDE_NODE
          DO j = 1, nf
             IF ( noWedge(j) )     CYCLE
             jp = Loop(j-1,nf)
             jq = Loop(j+1,nf)
+            IF ( .NOT.(inRun(j) .AND. inRun(jp) .AND. inRun(jq)) )     CYCLE
             IF ( theta(j) < wedgeAngle .AND. typ(j) == SIDE_NODE .AND. typ(jp) == SIDE_NODE .AND. typ(jq) == SIDE_NODE )     THEN
                IF ( typ(Loop(j-2,nf)) /= WEDGE .AND. typ(Loop(j+2,nf)) /= WEDGE )     THEN
                   typ(j)  = WEDGE
@@ -5445,21 +5745,64 @@
             END IF
          END DO
          DO j = 1, nf
-            IF ( typ(j) == SIDE_NODE .AND. theta(j) > fanAngle )     typ(j) = FAN3
+            IF ( typ(j) == SIDE_NODE .AND. theta(j) > fanAngle .AND. inRun(j) )     typ(j) = FAN3
+            IF ( typ(j) == FAN3 .AND. theta(j) > paveFan4Angle )                   typ(j) = FAN4
          END DO
 !
-!        ---------
-!        Row nodes
-!        ---------
+!        ------------------------------------------------------------
+!        3-to-1 transitions: j and j+1 get no row node but an interior
+!        node at a third of the row height. The row is twice as high
+!        at the four nodes, since the new front edge is three old ones
+!        ------------------------------------------------------------
 !
+         spScale = 1.0_RP
+         IF ( PRESENT(coarsen) )     THEN
+            DO j = 1, nf
+               IF ( .NOT.coarsen(j) )     CYCLE
+               j0 = Loop(j-1,nf)
+               j2 = Loop(j+1,nf)
+               j3 = Loop(j+2,nf)
+               IF ( .NOT.(inRun(j) .AND. inRun(j2)) )     CYCLE
+               IF ( typ(j0) /= SIDE_NODE .OR. typ(j)  /= SIDE_NODE .OR. &
+                    typ(j2) /= SIDE_NODE .OR. typ(j3) /= SIDE_NODE )     CYCLE
+               IF ( ABS(theta(j)  - 180.0_RP) > TRANSITION_TURN .OR. &
+                    ABS(theta(j2) - 180.0_RP) > TRANSITION_TURN )     CYCLE
+               typ(j)  = TRANS1
+               typ(j2) = TRANS2
+               spScale([j0, j, j2, j3]) = 2.0_RP
+            END DO
+         END IF
+!
+!        ------------------------------------------------------------
+!        Row heights. In the second row of a graded boundary (active is
+!        present), the height changes by at most HEIGHT_RATIO from one
+!        front node to the next. Otherwise the front races ahead where
+!        a 3-to-1 transition made it coarser (the height follows the
+!        spacing), and the next row folds at the cliff that it leaves
+!        next to its finer neighbors.
+!        ------------------------------------------------------------
+!
+         hj     = 0.0_RP
+         hasRow = .FALSE.
          DO j = 1, nf
-            IF ( typ(j) == IN_WEDGE )     CYCLE
+            IF ( typ(j) == IN_WEDGE .OR. noEdge(j) )     CYCLE
+            hasRow(j) = .TRUE.
             jp = Loop(j-1,nf)
             jq = Loop(j+1,nf)
             sp = 0.5_RP*(NORM2(x(:,jq) - x(:,j)) + NORM2(x(:,j) - x(:,jp)))
-            un = (x(:,jq) - x(:,j))/NORM2(x(:,jq) - x(:,j))
-            rowDir = rotated(un, theta(j)/(2.0_RP*DEG))
+            rowDir = rotated((x(:,jq) - x(:,j))/NORM2(x(:,jq) - x(:,j)), theta(j)/(2.0_RP*DEG))
+!
+!           ---------------------------------------------------------------
+!           The row must not reach the other side of a thin region, so its
+!           height is limited by the distance to the nearest other node. A
+!           node behind the front at j (on the right of the direction from
+!           jp to jq) is not counted. The row grows away from it. Across a
+!           thin body, e.g. near the trailing edge of an airfoil, it would
+!           pinch the row to the thickness of the body.
+!           ---------------------------------------------------------------
+!
             dmin = HUGE(dmin)
+            un   = x(:,jq) - x(:,jp)
             DO k = 1, nf
                IF ( ABS(k - j) <= 1 .OR. ABS(k - j) >= nf - 1 )     CYCLE
 !
@@ -5474,12 +5817,45 @@
                IF ( isCrack )     THEN
                   IF ( DOT_PRODUCT(dk, rowDir) <= MAX(CRACK_AHEAD_COSINE*NORM2(dk), CRACK_FRONT_TOLERANCE*sp) )     CYCLE
                END IF
+               IF ( un(2)*(x(1,j) - x(1,k)) + un(1)*(x(2,k) - x(2,j)) <= 0.0_RP )     CYCLE
                dmin = MIN(dmin, NORM2(dk))
             END DO
             DO k = nf + 1, nf + nfr
                dmin = MIN(dmin, NORM2(x(:,k) - x(:,j)))
             END DO
-            h  = rowScale*MIN(0.8_RP*sp, 0.45_RP*dmin)
+            hRow = MIN(0.8_RP*spScale(j)*sp, 0.45_RP*dmin)
+            h    = rowScale*hRow
+            IF ( PRESENT(hCap) )     h = MIN(h, MAX(hCap(j), hRow))
+            hj(j) = h
+         END DO
+         IF ( PRESENT(active) )     THEN
+            DO sweep = 1, nf
+               changed = .FALSE.
+               DO j = 1, nf
+                  IF ( .NOT.hasRow(j) )     CYCLE
+                  DO k = -1, 1, 2
+                     jq = Loop(j+k,nf)
+                     IF ( .NOT.hasRow(jq) )     CYCLE
+                     IF ( hj(j) > HEIGHT_RATIO*hj(jq) )     THEN
+                        hj(j)   = HEIGHT_RATIO*hj(jq)
+                        changed = .TRUE.
+                     END IF
+                  END DO
+               END DO
+               IF ( .NOT.changed )     EXIT
+            END DO
+         END IF
+!
+!        ---------
+!        Row nodes
+!        ---------
+!
+         DO j = 1, nf
+            IF ( typ(j) == IN_WEDGE .OR. noEdge(j) )     CYCLE
+            jp = Loop(j-1,nf)
+            jq = Loop(j+1,nf)
+            h  = hj(j)
+            un = (x(:,jq) - x(:,j))/NORM2(x(:,jq) - x(:,j))
             SELECT CASE ( typ(j) )
                CASE ( WEDGE )
                   nAll = nAll + 1
@@ -5500,6 +5876,31 @@
                   nAll = nAll + 1
                   jn(j) = nAll
                   x(:,nAll) = x(:,j) + 1.4_RP*h*rotated(un, phi)
+               CASE ( FAN4 )
+!
+!                 Rays at a quarter, half and three quarters of the angle
+!                 and the far corners of the two middle quads between them
+!
+                  nAll = nAll + 1
+                  s2(j) = nAll
+                  x(:,nAll) = x(:,j) + h*rotated(un, theta(j)/(4.0_RP*DEG))
+                  nAll = nAll + 1
+                  fb(j) = nAll
+                  x(:,nAll) = x(:,j) + 1.4_RP*h*rotated(un, 3.0_RP*theta(j)/(8.0_RP*DEG))
+                  nAll = nAll + 1
+                  jn(j) = nAll
+                  x(:,nAll) = x(:,j) + h*rotated(un, theta(j)/(2.0_RP*DEG))
+                  nAll = nAll + 1
+                  fa(j) = nAll
+                  x(:,nAll) = x(:,j) + 1.4_RP*h*rotated(un, 5.0_RP*theta(j)/(8.0_RP*DEG))
+                  nAll = nAll + 1
+                  s1(j) = nAll
+                  x(:,nAll) = x(:,j) + h*rotated(un, 3.0_RP*theta(j)/(4.0_RP*DEG))
+               CASE ( TRANS1, TRANS2 )
+                  phi  = theta(j)/(2.0_RP*DEG)
+                  nAll = nAll + 1
+                  rowIdx(j) = nAll
+                  x(:,nAll) = x(:,j) + h/(3.0_RP*MAX(SIN(phi), 0.5_RP))*rotated(un, phi)
                CASE DEFAULT
                   phi  = theta(j)/(2.0_RP*DEG)
                   nAll = nAll + 1
@@ -5514,21 +5915,41 @@
 !
          DO j = 1, nf
             jq = Loop(j+1,nf)
+            IF ( .NOT.act(j) )     CYCLE
             IF ( typ(jq) == WEDGE )     THEN
                nQ = nQ + 1
                quads(:,nQ) = [j, jq, Loop(j+2,nf), rowIdx(jq)]
                CYCLE
             END IF
             IF ( typ(j) == WEDGE )     CYCLE
+            IF ( typ(j) == TRANS1 .OR. typ(j) == TRANS2 )     CYCLE
+            IF ( typ(jq) == TRANS1 )     THEN
+               j2 = Loop(j+2,nf)
+               j3 = Loop(j+3,nf)
+               nQ = nQ + 1
+               quads(:,nQ) = [j, jq, rowIdx(jq), rowIdx(j)]
+               nQ = nQ + 1
+               quads(:,nQ) = [jq, j2, rowIdx(j2), rowIdx(jq)]
+               nQ = nQ + 1
+               quads(:,nQ) = [j2, j3, rowIdx(j3), rowIdx(j2)]
+               nQ = nQ + 1
+               quads(:,nQ) = [rowIdx(jq), rowIdx(j2), rowIdx(j3), rowIdx(j)]
+               CYCLE
+            END IF
             left  = rowIdx(j)
             right = rowIdx(jq)
-            IF ( typ(j)  == FAN3 )     left  = s2(j)
-            IF ( typ(jq) == FAN3 )     right = s1(jq)
+            IF ( typ(j)  == FAN3 .OR. typ(j)  == FAN4 )     left  = s2(j)
+            IF ( typ(jq) == FAN3 .OR. typ(jq) == FAN4 )     right = s1(jq)
             nQ = nQ + 1
             quads(:,nQ) = [j, jq, right, left]
             IF ( typ(jq) == FAN3 )     THEN
                nQ = nQ + 1
                quads(:,nQ) = [jq, s2(jq), jn(jq), s1(jq)]
+            ELSE IF ( typ(jq) == FAN4 )     THEN
+               nQ = nQ + 1
+               quads(:,nQ) = [jq, s2(jq), fb(jq), jn(jq)]
+               nQ = nQ + 1
+               quads(:,nQ) = [jq, jn(jq), fa(jq), s1(jq)]
             END IF
          END DO
 !
@@ -5537,9 +5958,29 @@
 !        ---------
 !
          DO j = 1, nf
+            IF ( noEdge(j) )     THEN
+               CALL AppendUnique( newFront, nNew, j )
+               CYCLE
+            ELSE IF ( runStart(j) )     THEN
+               CALL AppendUnique( newFront, nNew, j )
+               CALL AppendUnique( newFront, nNew, rowIdx(j) )
+               CYCLE
+            ELSE IF ( runEnd(j) )     THEN
+               CALL AppendUnique( newFront, nNew, rowIdx(j) )
+               CALL AppendUnique( newFront, nNew, j )
+               CYCLE
+            ELSE IF ( typ(j) == TRANS1 .OR. typ(j) == TRANS2 )     THEN
+               CYCLE
+            END IF
             IF ( typ(j) == FAN3 )     THEN
                CALL AppendUnique( newFront, nNew, s1(j) )
                CALL AppendUnique( newFront, nNew, jn(j) )
+               CALL AppendUnique( newFront, nNew, s2(j) )
+            ELSE IF ( typ(j) == FAN4 )     THEN
+               CALL AppendUnique( newFront, nNew, s1(j) )
+               CALL AppendUnique( newFront, nNew, fa(j) )
+               CALL AppendUnique( newFront, nNew, jn(j) )
+               CALL AppendUnique( newFront, nNew, fb(j) )
                CALL AppendUnique( newFront, nNew, s2(j) )
             ELSE
                CALL AppendUnique( newFront, nNew, rowIdx(j) )

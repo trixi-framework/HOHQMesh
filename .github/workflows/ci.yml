@@ -164,8 +164,15 @@ jobs:
       - uses: msys2/setup-msys2@v2
         if: ${{ matrix.os == 'windows-latest' }}
         with:
+          msystem: UCRT64
           update: true
-          install: git base-devel mingw-w64-x86_64-toolchain mingw-w64-x86_64-gcc-fortran
+          install: git base-devel
+          pacboy: >-
+            toolchain:p
+            make:p
+            libquadmath:p
+            gcc-fortran:p
+            cmake:p
       - uses: actions/cache@v6
         id: cache
         with:
