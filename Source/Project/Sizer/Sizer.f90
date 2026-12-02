@@ -1638,18 +1638,24 @@
 
       isAcrossCrack = .FALSE.
       IF ( .NOT.ALLOCATED(points % mirrorArc) )     RETURN ! Not a chain around cracks
+      d = NORM2(points % x(1:2,i) - points % x(1:2,j))
+!
+!     Through a junction of cracks, which may also be where a crack
+!     meets the outer boundary, so i or j need not be on a crack
+!
+      IF ( SIZE(points % junctionDist, 1) > 0 )     THEN
+         dd = MINVAL(points % junctionDist(:,i) + points % junctionDist(:,j))
+         IF ( dd <= cornerPathRatio*d + MAX(points % mirrorSlack(i), points % mirrorSlack(j)) )     THEN
+            isAcrossCrack = .TRUE.
+            RETURN
+         END IF
+      END IF
       IF ( points % mirrorArc(i) < 0.0_RP )     RETURN
       IF ( points % mirrorArc(j) < 0.0_RP )     RETURN
-      d  = NORM2(points % x(1:2,i) - points % x(1:2,j))
       dd = closedArcDistance(points % mirrorArc(i), points % arcLength(j), points % totalLength)
       IF ( dd <= cornerPathRatio*d + points % mirrorSlack(i) )     isAcrossCrack = .TRUE.
       dd = closedArcDistance(points % mirrorArc(j), points % arcLength(i), points % totalLength)
       IF ( dd <= cornerPathRatio*d + points % mirrorSlack(j) )     isAcrossCrack = .TRUE.
-!     Through a junction of cracks
-      IF ( SIZE(points % junctionDist, 1) > 0 )     THEN
-         dd = MINVAL(points % junctionDist(:,i) + points % junctionDist(:,j))
-         IF ( dd <= cornerPathRatio*d + points % mirrorSlack(i) )     isAcrossCrack = .TRUE.
-      END IF
       END FUNCTION isAcrossCrack
 !
 !////////////////////////////////////////////////////////////////////////
