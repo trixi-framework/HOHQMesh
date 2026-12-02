@@ -216,6 +216,7 @@
 !
         CALL ResetProjectBoundaryObjects(project)
         CALL ComputeBoundaryApproximations(project)
+        CALL ComputeBoundaryErrors(project)
 
       END SUBROUTINE GenerateQuadMesh
 !
