@@ -1596,7 +1596,7 @@
                   END IF
                   CALL iterator % moveToNext()
                END DO
-               CALL releaseFTLinkedListIterator(iterator)
+               CALL releaseFTLinkedListIteratorClass(iterator)
             END IF
          ELSE
             msg = "To automatically create background grid, the model needs an outer boundary curve"
