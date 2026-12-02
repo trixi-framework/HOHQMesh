@@ -185,7 +185,11 @@
             project % backgroundParams % N            = 2*project % backgroundParams % N
             project % sizer % baseSize                = 0.5_RP*project % sizer % baseSize
             project % backgroundParams % backgroundGridSize = 0.5_RP*project % backgroundParams % backgroundGridSize
-
+!
+!           The failed attempt may have returned before releasing the
+!           segmented boundary curves, and the new mesh forgets them
+!
+            CALL destroyTemporaryBoundaryArrays
             CALL ResetProject(project)
             CALL clearBoundaryCurves(project % sizer)
             CALL BuildSizerBoundaryCurves(project)

@@ -1556,7 +1556,8 @@
 !     curve is at the fraction 1 - f of the curve of the other face. Save the arc length of
 !     that mirror point, and two point spacings of the curve as the
 !     slack for comparing arc lengths (the two faces are segmented
-!     separately). Not on a crack: mirrorArc = -1.
+!     separately). Not on a crack: mirrorArc = -1. Only allocated for
+!     chains around cracks.
 !     ---------------------------------------------------------------
 !
       IMPLICIT NONE
@@ -1570,10 +1571,10 @@
       IF ( ALLOCATED(points % mirrorArc) )    DEALLOCATE(points % mirrorArc)
       IF ( ALLOCATED(points % mirrorSlack) )  DEALLOCATE(points % mirrorSlack)
       IF ( ALLOCATED(points % junctionDist) ) DEALLOCATE(points % junctionDist)
+      IF ( .NOT.chain % isCrack .OR. points % count == 0 )     RETURN
       ALLOCATE( points % mirrorArc(points % count), points % mirrorSlack(points % count) )
       points % mirrorArc   = -1.0_RP
       points % mirrorSlack = 0.0_RP
-      IF ( .NOT.chain % isCrack .OR. points % count == 0 )     RETURN
       nCurves = chain % curveCount()
       ALLOCATE( first(nCurves), last(nCurves), arcStart(nCurves), arcLen(nCurves) )
       first   = 0
@@ -1636,6 +1637,7 @@
       REAL(KIND=RP)     :: d, dd
 
       isAcrossCrack = .FALSE.
+      IF ( .NOT.ALLOCATED(points % mirrorArc) )     RETURN ! Not a chain around cracks
       IF ( points % mirrorArc(i) < 0.0_RP )     RETURN
       IF ( points % mirrorArc(j) < 0.0_RP )     RETURN
       d  = NORM2(points % x(1:2,i) - points % x(1:2,j))
