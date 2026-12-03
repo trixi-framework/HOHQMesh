@@ -706,6 +706,7 @@
          CALL PaveInterface( mesh, model, sizer, cellSizes, list, paved, oneSided = .TRUE., graded = graded )
          IF ( .NOT.paved .AND. printMessage )     CALL ReportPavingFallback( model, list, isInterface = .FALSE. )
          IF ( .NOT.paved .AND. chain % isCrack )     THEN
+            IF ( ALLOCATED(crackFaceHs) )     DEALLOCATE( crackFaceHs, crackFaceHBand )
             errorCode = CRACK_PAVING_ERROR_CODE
             RETURN
          END IF
@@ -4290,7 +4291,7 @@
          TYPE (SMMesh)      , POINTER :: mesh
          TYPE (SMModel)     , POINTER :: model
          TYPE (MeshSizer)   , POINTER :: sizer
-         TYPE (QuadTreeSizes), TARGET  :: sizes
+         TYPE (QuadTreeSizes), TARGET :: sizes
          CLASS(FTLinkedList), POINTER :: list
          LOGICAL                      :: paved
          LOGICAL                      :: oneSided
