@@ -51,7 +51,7 @@ they exercise.
 
 | **Name** | **Description** | **Outer Boundary** | **Inner boundaries** | **Parametric Equation** | **Circular Arc** | **Elliptic Arc** | **Spline** | **Line** | **Refinement Center** | **Refinement Line** | **Multiple Materials** | **Error Controlled Meshing** | **Crack boundaries** |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |  :---: |
-| **All Features**          | Toy example; exercises (almost) all features       | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| **All Features**          | Toy example; exercises (almost) all features       | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Blob Adapt**            | Boundary curves optimized in $\mathbb{H}^1$ norm   | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
 | **Bone and Marrow**       | Circular domain with two embedded boundaries       | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
 | **Box with refinement**   | Square domain with refinement regions              | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ |

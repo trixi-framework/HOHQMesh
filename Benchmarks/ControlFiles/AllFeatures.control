@@ -124,6 +124,9 @@
 %
       \begin{CHAIN}
 		name = Elliptic Arc
+	   optimize   = H1Norm
+	   continuity = 3
+	   tolerance  = 1.0e-4
         \begin{ELLIPTIC_ARC}
 	       name        = InnerEllipse1
 	       units       = degrees
@@ -148,6 +151,50 @@
           \end{PARAMETRIC_EQUATION_CURVE}
        \end{CHAIN}
 \end{INNER_BOUNDARIES}
+%
+%  Interface boundary: elements are aligned with the curve on both
+%  sides and the region inside gets its own material name
+%
+\begin{INTERFACE_BOUNDARIES}
+    \begin{CHAIN}
+       name = InterfaceSpline
+       \begin{SPLINE_CURVE}
+          name   = InterfaceSpline
+          nKnots = 13
+          \begin{SPLINE_DATA}
+            0.000000    -7.8500    3.0000  0.0
+            0.083333    -8.4412    3.9000  0.0
+            0.166667    -9.2750    4.2557  0.0
+            0.250000   -10.0000    4.8000  0.0
+            0.333333   -11.0750    4.8620  0.0
+            0.416667   -11.5588    3.9000  0.0
+            0.500000   -11.4500    3.0000  0.0
+            0.583333   -11.5588    2.1000  0.0
+            0.666667   -11.0750    1.1380  0.0
+            0.750000   -10.0000    1.2000  0.0
+            0.833333    -9.2750    1.7443  0.0
+            0.916667    -8.4412    2.1000  0.0
+            1.000000    -7.8500    3.0000  0.0
+          \end{SPLINE_DATA}
+       \end{SPLINE_CURVE}
+    \end{CHAIN}
+\end{INTERFACE_BOUNDARIES}
+%
+%  Crack: an open curve, here a portion of a circle, meshed on both faces
+%
+\begin{CRACK_BOUNDARIES}
+    \begin{CHAIN}
+       name = CrackArc
+       \begin{CIRCULAR_ARC}
+          name        = CrackArc
+          units       = degrees
+          center      = [0.0,17.0,0.0]
+          radius      = 4.0
+          start angle = 200.0
+          end angle   = 340.0
+       \end{CIRCULAR_ARC}
+    \end{CHAIN}
+\end{CRACK_BOUNDARIES}
 
 \end{MODEL}
 
