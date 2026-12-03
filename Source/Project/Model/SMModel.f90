@@ -146,6 +146,7 @@
          PROCEDURE :: curveWithID => curveInModelWithID
          PROCEDURE :: symmetryCurve
          PROCEDURE :: numberOfChains
+         PROCEDURE :: crackChainFlags
       END TYPE SMModel
 !
 !     ========
@@ -3139,6 +3140,44 @@
                           self % numberOfInterfaceCurves + &
                           self % numberOfOuterCurves
       END FUNCTION numberOfChains
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      FUNCTION crackChainFlags(self)  RESULT(isCrackChain)
+!
+!     -----------------------------------------------------------------
+!     Whether each chain, by chain id, goes along cracks. The two faces
+!     of a crack are at the same place, so their nodes coincide.
+!     -----------------------------------------------------------------
+!
+         IMPLICIT NONE
+!
+!        ---------
+!        Arguments
+!        ---------
+!
+         CLASS(SMModel)       :: self
+         LOGICAL, ALLOCATABLE :: isCrackChain(:)
+!
+!        ---------------
+!        Local variables
+!        ---------------
+!
+         CLASS(FTObject)      , POINTER :: obj
+         CLASS(SMChainedCurve), POINTER :: chain
+         INTEGER                        :: k
+
+         ALLOCATE( isCrackChain(self % numberOfChains()) )
+         isCrackChain = .FALSE.
+         IF ( .NOT.ASSOCIATED(self % allChains) )     RETURN
+
+         DO k = 1, SIZE(isCrackChain)
+            obj => self % allChains(k) % object
+            IF ( .NOT.ASSOCIATED(obj) )     CYCLE
+            CALL castToSMChainedCurve(obj, chain)
+            isCrackChain(k) = chain % isCrack
+         END DO
+      END FUNCTION crackChainFlags
 !
 !////////////////////////////////////////////////////////////////////////
 !

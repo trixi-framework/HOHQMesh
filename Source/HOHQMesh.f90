@@ -133,10 +133,11 @@
 !        ------------------------------------------------------------------------------
 !        The following was implemented early on because duplicate nodes were appearing.
 !        Over the years, this has not been an issue, and this procedure can probably
-!        be eliminated.
+!        be eliminated. The nodes on the two faces of a crack coincide on purpose, so
+!        they are not reported.
 !        ------------------------------------------------------------------------------
 !
-         CALL CheckMeshForDuplicateNodes(project % mesh)
+         CALL CheckMeshForDuplicateNodes(project % mesh, project % model % crackChainFlags())
 !
 !        -----------------------------
 !        Gather and publish statistics
