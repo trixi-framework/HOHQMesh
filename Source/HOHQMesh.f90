@@ -90,9 +90,6 @@
          CLASS(FTObject)         , POINTER :: obj
          TYPE (FTValueDictionary), POINTER :: modelDict, controlDict
          CLASS(SMCurve)          , POINTER :: symmetryCurve => NULL()
-         CLASS(SMCurve)          , POINTER :: boundaryCurve => NULL()
-
-         CHARACTER(LEN=SM_CURVE_NAME_LENGTH) :: str
 !
 !        -----------------------------------------------------
 !        Initialize the project and check the integrity of the
@@ -187,17 +184,7 @@
 !        ------------------------------------------------------------
 !
          IF ( .NOT.test )     THEN
-            IF ( ALLOCATED(project % L2ErrorMax) )     THEN
-               PRINT *, "Boundary Error Quality:"
-               WRITE(6,"(A32,4x,A12,A16)") "Boundary Name", "Max L2 Error", "Max H1 Error"
-               DO k = 1, SIZE(project % L2ErrorMax)
-                  obj => project % model % allChains(k) % object
-                  CALL castToSMCurve(obj,boundaryCurve)
-                  str = boundaryCurve % curveName()
-                  WRITE(6,"(A32, 2(1PE16.8))") TRIM(str), project % L2ErrorMax(k), project % H1ErrorMax(k)
-               END DO
-               PRINT *, " "
-            END IF
+            CALL WriteBoundaryErrorSummary(project, 6)
          END IF
 !
 !        -----------------------------------------------

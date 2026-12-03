@@ -347,6 +347,31 @@
                             crackChainText("c", "[0.1,1.3,0.0]"  , "[-1.1,-0.9,0.0]"),              &
                             "\end{CRACK_BOUNDARIES}"])],                                            &
                  FATAL_ERROR_EXCEPTION, "Cracks that form a closed loop are not supported")
+!
+!        ---------------------------------------------------------------
+!        The chains around the parts that a crack cuts the domain into
+!        mix pieces of the crack and of the outer boundary, so neither
+!        is optimized there
+!        ---------------------------------------------------------------
+!
+         CALL CheckProjectInput("Optimized crack that cuts the domain",                              &
+                 [controlInputText([runParametersText("ISM"), backgroundGridText()]),               &
+                  modelText(none, none, [CHARACTER(LEN=LL) :: "\begin{CRACK_BOUNDARIES}",          &
+                            chainText("cut", [CHARACTER(LEN=LL) :: "optimize = H1Norm",            &
+                                      "continuity = 1", "tolerance = 1.0e-3",                       &
+                                      "\begin{END_POINTS_LINE}", "name = cut",                     &
+                                      "xStart = [-4.5,0.1,0.0]", "xEnd = [4.5,-0.2,0.0]",           &
+                                      "\end{END_POINTS_LINE}"]),                                   &
+                            "\end{CRACK_BOUNDARIES}"])],                                            &
+                 WARNING_ERROR_EXCEPTION, "The crack cut reaches the outer boundary, so it is not optimized")
+         CALL CheckProjectInput("Optimized outer boundary cut by a crack",                           &
+                 [controlInputText([runParametersText("ISM"), backgroundGridText()]),               &
+                  [CHARACTER(LEN=LL) :: "\begin{MODEL}", "\begin{OUTER_BOUNDARY}",                &
+                   "optimize = H1Norm", "continuity = 1", "tolerance = 1.0e-3",                     &
+                   circleText("outer", "[0.0,0.0,0.0]", "4.0"), "\end{OUTER_BOUNDARY}",             &
+                   "\begin{CRACK_BOUNDARIES}", crackChainText("cut", "[-4.5,0.1,0.0]", "[4.5,-0.2,0.0]"), &
+                   "\end{CRACK_BOUNDARIES}", "\end{MODEL}"]],                                      &
+                 WARNING_ERROR_EXCEPTION, "A crack reaches the outer boundary, so the outer boundary is not optimized")
 
       END SUBROUTINE ProjectInputErrorTests
 !

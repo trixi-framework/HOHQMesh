@@ -339,6 +339,10 @@ A crack can also start on the outer boundary (an edge crack) either on the `OUTE
 
 A crack is **always** paved. If paving fails, it is tried again with half the background grid size, and if that also fails the program stops with an error. A crack must be longer than a background grid cell and should be at least two cells away from the curves it does not touch. A crack **cannot** yet touch an inner or interface boundary.
 
+A crack `CHAIN` can be [optimized](error-controlled-adaptive-meshing.md) with the `optimize`, `continuity` and `tolerance` keys, like an inner boundary, as long as it **does not** reach the outer boundary. A crack that reaches the outer boundary is not optimized, and neither is the outer boundary it reaches, since the domain is then meshed in parts whose boundaries mix pieces of both. A warning is given if either asks for optimization.
+
+The boundary errors are reported by curve, as for the other boundaries. A crack is listed by its `CHAIN` name, with the errors on both of its faces, and the outer boundary with the errors over all of the parts. The sides of the box of the background grid are not listed.
+
 Bottom topography, if any, is defined in the `MODEL` inside a `TOPOGRAPHY` block, for either 2D (for sizing purposes) or 3D (to vary the bottom elevation) meshes,
 
 	\begin{TOPOGRAPHY}

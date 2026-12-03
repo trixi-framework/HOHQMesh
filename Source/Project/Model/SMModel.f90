@@ -835,6 +835,9 @@
          LOGICAL       :: changed, boundaryForward, fromBox, touched, isBoundaryCurve, forward
          REAL(KIND=RP) :: t0, t1
          INTEGER       :: nSides
+         CHARACTER(LEN=SM_CURVE_NAME_LENGTH), ALLOCATABLE :: crackName(:), ownerName(:)
+         REAL(KIND=RP), ALLOCATABLE :: ownerT(:,:)
+         LOGICAL      , ALLOCATABLE :: cutsDomain(:)
 
          nChains = crackChains % COUNT()
          IF ( nChains == 0 )     RETURN
@@ -870,10 +873,12 @@
          nCurves = nC + nB
          ALLOCATE( curves(nCurves), chainOfCurve(nCurves), firstCurve(nChains), lastCurve(nChains), chainLength(nChains) )
          ALLOCATE( xs(3,0:NS,nCurves), tSplit(MAX_CRACK_CUTS,nCurves), nSplit(nCurves) )
+         ALLOCATE( crackName(nChains) )
          c = 0
          DO a = 1, nChains
             obj => crackChains % objectAtIndex(a)
             CALL castToSMChainedCurve(obj, openChain)
+            crackName(a)   = openChain % curveName()
             firstCurve(a)  = c + 1
             DO k = 1, openChain % curvesArray % COUNT()
                c = c + 1
@@ -1008,7 +1013,7 @@
             maxH = maxH + 2*(nSplit(c) - 1)
          END DO
          ALLOCATE( tailNode(maxH), headNode(maxH), reverseOf(maxH), pieceOf(maxH), curveOf(maxH), halfEdges(maxH) )
-         ALLOCATE( angleOut(maxH), angleBack(maxH), onBoundary(maxH) )
+         ALLOCATE( angleOut(maxH), angleBack(maxH), onBoundary(maxH), ownerName(maxH), ownerT(2,maxH) )
          nH = 0
          nP = 0
          DO c = 1, nCurves
@@ -1083,6 +1088,21 @@
                   self % curveCount = self % curveCount + 1
                   halfEdges(nH) % piece => piece
                   curveOf(nH)    = c
+!
+!                 The chain the piece comes from, for the boundary errors.
+!                 The pieces of the box are not reported
+!
+                  IF ( isBoundaryCurve )     THEN
+                     ownerName(nH) = boundary % curveName()
+                     IF ( fromBox )     ownerName(nH) = ""
+                     ownerT(1,nH)  = chainTOfCurveT( boundary, c - nC, nB, t0 )
+                     ownerT(2,nH)  = chainTOfCurveT( boundary, c - nC, nB, t1 )
+                  ELSE
+                     a             = chainOfCurve(c)
+                     ownerName(nH) = crackName(a)
+                     ownerT(1,nH)  = (c - firstCurve(a) + t0)/REAL(lastCurve(a) - firstCurve(a) + 1, RP)
+                     ownerT(2,nH)  = (c - firstCurve(a) + t1)/REAL(lastCurve(a) - firstCurve(a) + 1, RP)
+                  END IF
                   onBoundary(nH) = isBoundaryCurve
                END DO
             END DO
@@ -1232,7 +1252,8 @@
             dict => valueDictionaryFromObject(obj)
             ALLOCATE(chain)
             CALL chain % initChainWithNameAndID(openChain % curveName(), 0)
-            CALL AddWalkToChain( chain, halfEdges, pieceOf, tailNode, walk(walkStart(w):walkStart(w) + walkLength(w) - 1) )
+            CALL AddWalkToChain( chain, halfEdges, pieceOf, tailNode, ownerName, ownerT, &
+                                 walk(walkStart(w):walkStart(w) + walkLength(w) - 1) )
             CALL SetChainOptimizationParameters(chain, dict)
             CALL chain % complete(innerOrOuterCurve = INNER, chainMustClose = .TRUE.)
             CALL AddInnerBoundaryChain( self, chain )
@@ -1246,8 +1267,42 @@
 !        ----------------------------------------------------------------
 !
          IF ( touched )     THEN
-            obj  => crackDicts % objectAtIndex(1)
-            dict => valueDictionaryFromObject(obj)
+!
+!           -------------------------------------------------------------
+!           The chains around the parts mix pieces of the outer boundary
+!           and of the cracks, so they are not optimized. Warn about the
+!           curves that asked for it.
+!           -------------------------------------------------------------
+!
+            ALLOCATE( cutsDomain(nChains) )
+            cutsDomain = .FALSE.
+            DO w = 1, nWalks
+               IF ( .NOT.walkOnBoundary(w) )     CYCLE
+               DO k = walkStart(w), walkStart(w) + walkLength(w) - 1
+                  a = chainOfCurve(curveOf(walk(k)))
+                  IF ( a > 0 )     cutsDomain(a) = .TRUE.
+               END DO
+            END DO
+            DO a = 1, nChains
+               IF ( .NOT.cutsDomain(a) )     CYCLE
+               obj  => crackDicts % objectAtIndex(a)
+               dict => valueDictionaryFromObject(obj)
+               IF ( asksForOptimization(dict) )     THEN
+                  CALL ThrowErrorExceptionOfType(poster = "ConstructCrackNetworks",                                  &
+                                                 msg    = "The crack " // TRIM(crackName(a)) // " reaches the outer"  // &
+                                                          " boundary, so it is not optimized. Only cracks that do"   // &
+                                                          " not touch the outer boundary can be optimized",           &
+                                                 typ    = FT_ERROR_WARNING)
+               END IF
+            END DO
+            IF ( .NOT.fromBox )     THEN
+               IF ( boundary % optimization /= NONE )     THEN
+                  CALL ThrowErrorExceptionOfType(poster = "ConstructCrackNetworks",                                  &
+                                                 msg    = "A crack reaches the outer boundary, so the outer boundary" // &
+                                                          " is not optimized",                                        &
+                                                 typ    = FT_ERROR_WARNING)
+               END IF
+            END IF
             nParts = 0
             DO w = 1, nWalks
                IF ( .NOT.walkOnBoundary(w) )     CYCLE
@@ -1260,8 +1315,9 @@
                   CALL chain % initChainWithNameAndID(baseName, 0)
                   chain % isRegion = .TRUE.
                END IF
-               CALL AddWalkToChain( chain, halfEdges, pieceOf, tailNode, walk(walkStart(w):walkStart(w) + walkLength(w) - 1) )
-               CALL SetChainOptimizationParameters(chain, dict)
+               CALL AddWalkToChain( chain, halfEdges, pieceOf, tailNode, ownerName, ownerT, &
+                                 walk(walkStart(w):walkStart(w) + walkLength(w) - 1) )
+               chain % optimization = NONE
                CALL chain % complete(innerOrOuterCurve = OUTER, chainMustClose = .TRUE.)
                IF ( nParts == 1 )     THEN
                   IF ( ASSOCIATED(self % outerBoundary) )     THEN
@@ -1291,6 +1347,41 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
+      REAL(KIND=RP) FUNCTION chainTOfCurveT( chain, k, n, t )
+!
+!        -------------------------------------------------------
+!        The parameter along a completed chain of n curves at the
+!        parameter t of its k-th curve
+!        -------------------------------------------------------
+!
+         IMPLICIT NONE
+         CLASS(SMChainedCurve), POINTER :: chain
+         INTEGER                        :: k, n
+         REAL(KIND=RP)                  :: t
+         REAL(KIND=RP)                  :: s
+
+         s = t
+         IF ( ALLOCATED(chain % swapDirection) )     THEN
+            IF ( chain % swapDirection(k) )     s = 1.0_RP - t
+         END IF
+         chainTOfCurveT = (k - 1 + s)/REAL(n, RP)
+      END FUNCTION chainTOfCurveT
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      LOGICAL FUNCTION asksForOptimization( dict )
+         IMPLICIT NONE
+         CLASS(FTValueDictionary), POINTER       :: dict
+         CHARACTER(LEN=DEFAULT_CHARACTER_LENGTH) :: str
+
+         asksForOptimization = .FALSE.
+         IF ( .NOT.dict % containsKey(CHAIN_OPTIMIZATION_KEY) )     RETURN
+         str = dict % stringValueForKey(CHAIN_OPTIMIZATION_KEY)
+         asksForOptimization = str == H1NORM_KEY .OR. str == L2NORM_KEY
+      END FUNCTION asksForOptimization
+!
+!////////////////////////////////////////////////////////////////////////
+!
       SUBROUTINE AddInnerBoundaryChain( self, chain )
          IMPLICIT NONE
 !
@@ -1315,7 +1406,7 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE AddWalkToChain( chain, halfEdges, pieceOf, tailNode, walk )
+      SUBROUTINE AddWalkToChain( chain, halfEdges, pieceOf, tailNode, ownerName, ownerT, walk )
          IMPLICIT NONE
 !
 !        -------------------------------------------------------------
@@ -1325,21 +1416,29 @@
 !        (crackMirror, 0 if it is on another chain or the curve is on
 !        the outer boundary), and the junction at its start
 !        (crackJunction, numbered 1, 2, ... for the nodes that the walk
-!        passes more than once, else 0)
+!        passes more than once, else 0), and the chain it was cut from
+!        with the parameters along that chain at its start and end
+!        (crackOwner, crackOwnerT), which the boundary errors are
+!        reported by
 !        -------------------------------------------------------------
 !
          CLASS(SMChainedCurve), POINTER :: chain
          TYPE(CurvePieceWrapper)        :: halfEdges(:)
          INTEGER                        :: pieceOf(:), tailNode(:), walk(:)
+         CHARACTER(LEN=*)               :: ownerName(:)
+         REAL(KIND=RP)                  :: ownerT(:,:)
          CLASS(SMCurve), POINTER :: curve
          INTEGER                 :: k, m, n, nJunctions
 
          n = SIZE(walk)
          ALLOCATE( chain % crackPiece(n), chain % crackMirror(n), chain % crackJunction(n) )
+         ALLOCATE( chain % crackOwner(n), chain % crackOwnerT(2,n) )
          DO k = 1, n
             curve => halfEdges(walk(k)) % piece
             CALL chain % addCurve(curve)
-            chain % crackPiece(k) = pieceOf(walk(k))
+            chain % crackPiece(k)    = pieceOf(walk(k))
+            chain % crackOwner(k)    = ownerName(walk(k))
+            chain % crackOwnerT(:,k) = ownerT(:,walk(k))
          END DO
          chain % crackMirror   = 0
          chain % crackJunction = 0
