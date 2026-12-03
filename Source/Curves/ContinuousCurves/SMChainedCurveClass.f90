@@ -170,6 +170,7 @@
          self % numberOfCurvesInChain = 0
          self % materialName          = ""
          self % materialID            = 0
+         self % optimization          = NONE
          self % isCrack               = .FALSE.
          self % isRegion              = .FALSE.
 

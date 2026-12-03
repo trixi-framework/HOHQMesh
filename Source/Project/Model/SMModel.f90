@@ -629,12 +629,11 @@
 
          CLASS(SMChainedCurve), POINTER          :: chain => NULL()
          CHARACTER(LEN=BLOCK_NAME_STRING_LENGTH) :: chainName, ibType
-         TYPE (FTMutableObjectArray), POINTER    :: crackChains, crackDicts
+         TYPE (FTMutableObjectArray), POINTER    :: crackChains
 
          IF ( blockType == CRACK_BLOCK )     THEN
-            ALLOCATE(crackChains, crackDicts)
+            ALLOCATE(crackChains)
             CALL crackChains % initWithSize(8)
-            CALL crackDicts % initWithSize(8)
          END IF
 
          ALLOCATE(innerBoundariesIterator)
@@ -696,16 +695,16 @@
 
             IF ( blockType == CRACK_BLOCK )     THEN
 !
-!             -------------------------------------------------------
+!             ------------------------------------------------------
 !             Cracks are open chains. They are closed after all have
-!             been read, since cracks that touch become one chain
-!             -------------------------------------------------------
+!             been read, since cracks that touch become one chain.
+!             The closed chains take the optimization from them.
+!             ------------------------------------------------------
 !
+              CALL SetChainOptimizationParameters(chain, ibDict)
               obj => chain
               CALL crackChains % addObject(obj)
               CALL release(obj)
-              obj => ibDict
-              CALL crackDicts % addObject(obj)
               CALL innerBoundariesIterator % moveToNext()
               CYCLE
             ELSE IF ( blockType == INNER_BOUNDARY_BLOCK )     THEN
@@ -754,16 +753,15 @@
          CALL release(self = obj)
 
          IF ( blockType == CRACK_BLOCK )     THEN
-            CALL ConstructCrackNetworks( self, crackChains, crackDicts )
+            CALL ConstructCrackNetworks( self, crackChains )
             CALL releaseFTMutableObjectArray(crackChains)
-            CALL releaseFTMutableObjectArray(crackDicts)
          END IF
 
       END SUBROUTINE ConstructInnerBoundaries
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE ConstructCrackNetworks( self, crackChains, crackDicts )
+      SUBROUTINE ConstructCrackNetworks( self, crackChains )
          IMPLICIT NONE
 !
 !        ----------------------------------------------------------------
@@ -807,7 +805,7 @@
 !        ---------
 !
          CLASS(SMModel)                       :: self
-         TYPE (FTMutableObjectArray), POINTER :: crackChains, crackDicts
+         TYPE (FTMutableObjectArray), POINTER :: crackChains
 !
 !        ---------------
 !        Local variables
@@ -820,7 +818,6 @@
          CLASS(SMCurve)            , POINTER     :: curve
          CLASS(SMCurvePiece)       , POINTER     :: piece
          CLASS(FTObject)           , POINTER     :: obj
-         CLASS(FTValueDictionary)  , POINTER     :: dict
          REAL(KIND=RP), ALLOCATABLE :: xs(:,:,:), tSplit(:,:), xNode(:,:), chainLength(:), angleOut(:), angleBack(:)
          REAL(KIND=RP), ALLOCATABLE :: polygon(:,:)
          INTEGER      , ALLOCATABLE :: chainOfCurve(:), firstCurve(:), lastCurve(:), nSplit(:)
@@ -1248,13 +1245,20 @@
             a    =  chainOfCurve(curveOf(h0))
             obj  => crackChains % objectAtIndex(a)
             CALL castToSMChainedCurve(obj, openChain)
-            obj  => crackDicts % objectAtIndex(a)
-            dict => valueDictionaryFromObject(obj)
             ALLOCATE(chain)
             CALL chain % initChainWithNameAndID(openChain % curveName(), 0)
             CALL AddWalkToChain( chain, halfEdges, pieceOf, tailNode, ownerName, ownerT, &
                                  walk(walkStart(w):walkStart(w) + walkLength(w) - 1) )
-            CALL SetChainOptimizationParameters(chain, dict)
+!
+!           The pieces of the walk are not the curves of the crack, so a
+!           connect key of the crack does not apply: break at every piece
+!
+            chain % optimization = openChain % optimization
+            IF ( chain % optimization /= NONE )     THEN
+               chain % continuity = openChain % continuity
+               chain % tolerance  = openChain % tolerance
+               CALL SetDefaultBreaks(chain)
+            END IF
             CALL chain % complete(innerOrOuterCurve = INNER, chainMustClose = .TRUE.)
             CALL AddInnerBoundaryChain( self, chain )
          END DO
@@ -1285,9 +1289,9 @@
             END DO
             DO a = 1, nChains
                IF ( .NOT.cutsDomain(a) )     CYCLE
-               obj  => crackDicts % objectAtIndex(a)
-               dict => valueDictionaryFromObject(obj)
-               IF ( asksForOptimization(dict) )     THEN
+               obj => crackChains % objectAtIndex(a)
+               CALL castToSMChainedCurve(obj, openChain)
+               IF ( openChain % optimization /= NONE )     THEN
                   CALL ThrowErrorExceptionOfType(poster = "ConstructCrackNetworks",                                  &
                                                  msg    = "The crack " // TRIM(crackName(a)) // " reaches the outer"  // &
                                                           " boundary, so it is not optimized. Only cracks that do"   // &
@@ -1295,13 +1299,11 @@
                                                  typ    = FT_ERROR_WARNING)
                END IF
             END DO
-            IF ( .NOT.fromBox )     THEN
-               IF ( boundary % optimization /= NONE )     THEN
-                  CALL ThrowErrorExceptionOfType(poster = "ConstructCrackNetworks",                                  &
-                                                 msg    = "A crack reaches the outer boundary, so the outer boundary" // &
-                                                          " is not optimized",                                        &
-                                                 typ    = FT_ERROR_WARNING)
-               END IF
+            IF ( boundary % optimization /= NONE )     THEN
+               CALL ThrowErrorExceptionOfType(poster = "ConstructCrackNetworks",                                  &
+                                              msg    = "A crack reaches the outer boundary, so the outer boundary" // &
+                                                       " is not optimized",                                        &
+                                              typ    = FT_ERROR_WARNING)
             END IF
             nParts = 0
             DO w = 1, nWalks
@@ -1317,7 +1319,6 @@
                END IF
                CALL AddWalkToChain( chain, halfEdges, pieceOf, tailNode, ownerName, ownerT, &
                                  walk(walkStart(w):walkStart(w) + walkLength(w) - 1) )
-               chain % optimization = NONE
                CALL chain % complete(innerOrOuterCurve = OUTER, chainMustClose = .TRUE.)
                IF ( nParts == 1 )     THEN
                   IF ( ASSOCIATED(self % outerBoundary) )     THEN
@@ -1366,19 +1367,6 @@
          END IF
          chainTOfCurveT = (k - 1 + s)/REAL(n, RP)
       END FUNCTION chainTOfCurveT
-!
-!////////////////////////////////////////////////////////////////////////
-!
-      LOGICAL FUNCTION asksForOptimization( dict )
-         IMPLICIT NONE
-         CLASS(FTValueDictionary), POINTER       :: dict
-         CHARACTER(LEN=DEFAULT_CHARACTER_LENGTH) :: str
-
-         asksForOptimization = .FALSE.
-         IF ( .NOT.dict % containsKey(CHAIN_OPTIMIZATION_KEY) )     RETURN
-         str = dict % stringValueForKey(CHAIN_OPTIMIZATION_KEY)
-         asksForOptimization = str == H1NORM_KEY .OR. str == L2NORM_KEY
-      END FUNCTION asksForOptimization
 !
 !////////////////////////////////////////////////////////////////////////
 !
