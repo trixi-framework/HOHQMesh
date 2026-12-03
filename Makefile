@@ -237,6 +237,7 @@ MultiSegmentModalCurve.o
 
 CurveTests.o :$(HOHQMESHPATH)/Source/Testing/CurveTests.f90 \
 SMLine.o \
+SMCurvePiece.o \
 SMPolynomialInterpolantCurveClass.o \
 ParametricEquationCurveClass.o \
 PrincipalCurvature.o \

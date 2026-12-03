@@ -101,7 +101,7 @@
 !     Test functions
 !     --------------
 !
-      EXTERNAL :: TestCurves, TestPrincipalCurvature
+      EXTERNAL :: TestCurves, TestPrincipalCurvature, CurvePieceTest
       EXTERNAL :: TestBiCubicInterpolation, MiscTests
       EXTERNAL :: polynomialApproximationTest, BlobCurveTest
       EXTERNAL :: legendreApproximationTests, SmoothnessCheck, CircleTest, BlobBreaksTest
@@ -121,6 +121,7 @@
 !     -------------------
 !
       CALL testSuite % addTestSubroutineWithName(TestCurves,"Curve evaluation tests")
+      CALL testSuite % addTestSubroutineWithName(CurvePieceTest,"Curve piece tests")
       CALL testSuite % addTestSubroutineWithName(TestPrincipalCurvature,"Principal Curvature evaluation tests")
       CALL testSuite % addTestSubroutineWithName(TestBiCubicInterpolation,"BiCubic Interpolation tests")
       CALL testSuite % addTestSubroutineWithName(MiscTests,"Miscellaneous Tests")
