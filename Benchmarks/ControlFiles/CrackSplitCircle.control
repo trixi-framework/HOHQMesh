@@ -1,0 +1,90 @@
+%
+% ------------------------------------------------------------------
+% A crack cuts a circular OUTER_BOUNDARY into two parts, each with a
+% hole (INNER_BOUNDARIES), and a second crack with two free tips lies
+% in the lower part. The parts are an outer chain and an inner chain
+% marked isRegion, so this covers the background grid built around
+% all the parts and the check that a hole lies inside one of them.
+% Paving the free crack fails on the 0.5 grid, so the mesh is made
+% by the retry with half the grid size (this crashed before, when the
+% crack face sizes of the first attempt were still allocated).
+% ------------------------------------------------------------------
+%
+\begin{CONTROL_INPUT}
+   \begin{RUN_PARAMETERS}
+      mesh file name   = Benchmarks/MeshFiles/Tests/CrackSplitCircle.mesh
+      plot file name   = Benchmarks/PlotFiles/Tests/CrackSplitCircle.tec
+      stats file name  = Benchmarks/StatsFiles/Tests/CrackSplitCircle.txt
+      test file name   = Benchmarks/BenchmarkData/CrackSplitCircle.txt
+      mesh file format = ISM-V2
+      polynomial order = 3
+      plot file format = skeleton
+   \end{RUN_PARAMETERS}
+   \begin{BACKGROUND_GRID}
+      background grid size = [0.5, 0.5, 0.0]
+   \end{BACKGROUND_GRID}
+   \begin{SPRING_SMOOTHER}
+      smoothing            = ON
+      smoothing type       = LinearAndCrossBarSpring
+      number of iterations = 25
+   \end{SPRING_SMOOTHER}
+\end{CONTROL_INPUT}
+\begin{MODEL}
+   \begin{OUTER_BOUNDARY}
+      \begin{CIRCULAR_ARC}
+         name        = circle
+         units       = degrees
+         center      = [0.0, 0.0, 0.0]
+         radius      = 5.0
+         start angle = 0.0
+         end angle   = 360.0
+      \end{CIRCULAR_ARC}
+   \end{OUTER_BOUNDARY}
+   \begin{INNER_BOUNDARIES}
+      \begin{CHAIN}
+         name = holeTop
+         \begin{CIRCULAR_ARC}
+            name        = holeTop
+            units       = degrees
+            center      = [0.37, 2.61, 0.0]
+            radius      = 0.8
+            start angle = 0.0
+            end angle   = 360.0
+         \end{CIRCULAR_ARC}
+      \end{CHAIN}
+      \begin{CHAIN}
+         name = holeBottom
+         \begin{CIRCULAR_ARC}
+            name        = holeBottom
+            units       = degrees
+            center      = [1.13, -2.47, 0.0]
+            radius      = 0.8
+            start angle = 0.0
+            end angle   = 360.0
+         \end{CIRCULAR_ARC}
+      \end{CHAIN}
+   \end{INNER_BOUNDARIES}
+
+   \begin{CRACK_BOUNDARIES}
+      \begin{CHAIN}
+         name = cut
+         \begin{END_POINTS_LINE}
+            name   = cut
+            xStart = [-4.989578, -0.322662, 0.0]
+            xEnd   = [4.975293, 0.496606, 0.0]
+         \end{END_POINTS_LINE}
+      \end{CHAIN}
+      \begin{CHAIN}
+         name = free
+	      optimize   = H1Norm
+	      continuity = 1
+	      tolerance  = 1.0e-8
+         \begin{END_POINTS_LINE}
+            name   = free
+            xStart = [-2.63, -2.21, 0.0]
+            xEnd   = [-1.07, -1.62, 0.0]
+         \end{END_POINTS_LINE}
+      \end{CHAIN}
+   \end{CRACK_BOUNDARIES}
+\end{MODEL}
+\end{FILE}
