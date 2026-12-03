@@ -40,6 +40,7 @@
          end angle   = 360.0
       \end{CIRCULAR_ARC}
    \end{OUTER_BOUNDARY}
+
    \begin{INNER_BOUNDARIES}
       \begin{CHAIN}
          name = holeTop
@@ -52,6 +53,7 @@
             end angle   = 360.0
          \end{CIRCULAR_ARC}
       \end{CHAIN}
+
       \begin{CHAIN}
          name = holeBottom
          \begin{CIRCULAR_ARC}
@@ -74,6 +76,7 @@
             xEnd   = [4.975293, 0.496606, 0.0]
          \end{END_POINTS_LINE}
       \end{CHAIN}
+
       \begin{CHAIN}
          name = free
 	      optimize   = H1Norm
