@@ -56,8 +56,11 @@
          REAL(KIND=RP), DIMENSION(:,:), ALLOCATABLE :: x, nHat
          REAL(KIND=RP), DIMENSION(:)  , ALLOCATABLE :: invScale
          INTEGER      , DIMENSION(:)  , ALLOCATABLE :: segmentIndex, pointIndex
-         REAL(KIND=RP), DIMENSION(:)  , ALLOCATABLE :: arcLength   ! Along the chain from its first point
-         REAL(KIND=RP)                              :: totalLength ! Of the closed chain
+         REAL(KIND=RP), DIMENSION(:)  , ALLOCATABLE :: mirrorArc     ! On a crack: arcLength of the same point on the other face, else -1
+         REAL(KIND=RP), DIMENSION(:)  , ALLOCATABLE :: mirrorSlack   ! Two point spacings of the curve of the point
+         REAL(KIND=RP), DIMENSION(:,:), ALLOCATABLE :: junctionDist  ! (k,n): along the chain from point n to junction k
+         REAL(KIND=RP), DIMENSION(:)  , ALLOCATABLE :: arcLength     ! Along the chain from its first point
+         REAL(KIND=RP)                              :: totalLength   ! Of the closed chain
          REAL(KIND=RP), DIMENSION(:)  , ALLOCATABLE :: kinkArcLength ! Of the sharp corners (see cornerKinkDot)
          REAL(KIND=RP), DIMENSION(:,:,:), ALLOCATABLE :: kinkNormals ! (:,1:2,k): of the sides before and after kink k
       END TYPE ChainPoints
@@ -942,6 +945,7 @@
          TYPE(ChainPoints)          , DIMENSION(:), ALLOCATABLE :: innerPoints
          INTEGER                                                :: k, m
          INTEGER                                                :: numberOfInsideBoundaries
+         LOGICAL                    , DIMENSION(:), ALLOCATABLE :: isRegion
 !
 !        ------------------------------------------------------
 !        For convenience, save the inner boundaries in an array
@@ -1000,20 +1004,27 @@
 !        ---------------------------------------------------------
 !
          IF( ASSOCIATED(self % outerBoundary) )     CALL GatherChainPoints(self % outerBoundary, outerPoints)
+         ALLOCATE( isRegion(numberOfInsideBoundaries) )
          IF( numberOfInsideBoundaries > 0 )     THEN
             ALLOCATE( innerPoints(numberOfInsideBoundaries) )
             DO k = 1, numberOfInsideBoundaries
                CALL GatherChainPoints(innerCurvesArray(k) % curve, innerPoints(k))
+               isRegion(k) = innerCurvesArray(k) % curve % isRegion
             END DO
          END IF
 !
-!        -----------------------------------------------
-!        Find the distances of the outer boundary curve
-!        to all inner curves
-!        -----------------------------------------------
+!        ---------------------------------------------------------------
+!        Find the distances of the outer boundary curve to all inner
+!        curves. Where cracks cut the domain into parts, the outer chain
+!        goes around one and an inner chain marked isRegion around each
+!        of the others, with the mesh inside, like the outer one. Their
+!        points that face each other do so across a crack, whose faces
+!        are on both, so the distances between them are left out.
+!        ---------------------------------------------------------------
 !
          IF ( ASSOCIATED(self%outerBoundary) .AND. numberOfInsideBoundaries > 0 )     THEN
             DO k = 1, numberOfInsideBoundaries
+               IF ( isRegion(k) )     CYCLE
                CALL OuterToInnerBoundaryDistances(outerPoints, innerPoints(k))
             END DO
          END IF
@@ -1027,7 +1038,15 @@
 !
          DO k = 1, numberOfInsideBoundaries
             DO m = k+1, numberOfInsideBoundaries
-               CALL InnerToInnerBoundaryDistances(innerPoints(k), innerPoints(m))
+               IF ( isRegion(k) .AND. isRegion(m) )     THEN
+                  CYCLE
+               ELSE IF ( isRegion(k) )     THEN
+                  CALL OuterToInnerBoundaryDistances(innerPoints(k), innerPoints(m))
+               ELSE IF ( isRegion(m) )     THEN
+                  CALL OuterToInnerBoundaryDistances(innerPoints(m), innerPoints(k))
+               ELSE
+                  CALL InnerToInnerBoundaryDistances(innerPoints(k), innerPoints(m))
+               END IF
             END DO
          END DO
 !
@@ -1041,7 +1060,7 @@
          END IF
 
          DO k = 1, numberOfInsideBoundaries
-            CALL CurveToCurveBoundaryDistances(innerPoints(k), isOuterBoundary = .FALSE., &
+            CALL CurveToCurveBoundaryDistances(innerPoints(k), isOuterBoundary = isRegion(k), &
                                                isInterface = k > self % noOfInnerBoundaries )
             CALL ScatterChainInvScales(innerPoints(k))
          END DO
@@ -1351,6 +1370,8 @@
             DO m = tree % first(node), tree % last(node)
                IF ( PRESENT(selfIndex) )     THEN
                   IF ( m == selfIndex )     CYCLE
+!                 The two faces of a crack lie on top of each other, not across a gap
+                  IF ( isAcrossCrack(other, m, selfIndex) )     CYCLE
                   faces = isFacingPoint(other, m, selfIndex, isOuterBoundary, isInterface) .OR. &
                           isFacingPoint(other, selfIndex, m, isOuterBoundary, isInterface)
 !                 The two sides of a sharp corner face each other, but are not a gap
@@ -1526,6 +1547,134 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
+      SUBROUTINE SetCrackMirrors( chain, points )
+!
+!     ---------------------------------------------------------------
+!     On a chain around cracks, every piece of a crack is traversed
+!     twice, once on each face (crackMirror gives the curve of the
+!     other face). The point at the fraction f of the arc length of a
+!     curve is at the fraction 1 - f of the curve of the other face. Save the arc length of
+!     that mirror point, and two point spacings of the curve as the
+!     slack for comparing arc lengths (the two faces are segmented
+!     separately). Not on a crack: mirrorArc = -1. Only allocated for
+!     chains around cracks.
+!     ---------------------------------------------------------------
+!
+      IMPLICIT NONE
+      CLASS(ChainedSegmentedCurve), POINTER :: chain
+      TYPE(ChainPoints)                     :: points
+      INTEGER      , ALLOCATABLE :: first(:), last(:)
+      REAL(KIND=RP), ALLOCATABLE :: arcStart(:), arcLen(:)
+      REAL(KIND=RP)              :: f
+      INTEGER                    :: n, l, lm, nCurves, j
+
+      IF ( ALLOCATED(points % mirrorArc) )    DEALLOCATE(points % mirrorArc)
+      IF ( ALLOCATED(points % mirrorSlack) )  DEALLOCATE(points % mirrorSlack)
+      IF ( ALLOCATED(points % junctionDist) ) DEALLOCATE(points % junctionDist)
+      IF ( .NOT.chain % isCrack .OR. points % count == 0 )     RETURN
+      ALLOCATE( points % mirrorArc(points % count), points % mirrorSlack(points % count) )
+      points % mirrorArc   = -1.0_RP
+      points % mirrorSlack = 0.0_RP
+      nCurves = chain % curveCount()
+      ALLOCATE( first(nCurves), last(nCurves), arcStart(nCurves), arcLen(nCurves) )
+      first   = 0
+      last    = 0
+      DO n = 1, points % count
+         l = points % segmentIndex(n)
+         IF ( first(l) == 0 )     first(l) = n
+         last(l) = n
+      END DO
+      DO l = 1, nCurves
+         arcStart(l) = points % arcLength(first(l))
+         arcLen(l)   = points % arcLength(last(l)) - arcStart(l)
+      END DO
+      DO n = 1, points % count
+         l = points % segmentIndex(n)
+         lm = chain % crackMirror(l)
+         IF ( lm == 0 )     CYCLE ! Not on a crack, or the other face is on another chain
+         IF ( arcLen(l) <= 0.0_RP )     CYCLE
+         f = (points % arcLength(n) - arcStart(l))/arcLen(l)
+         points % mirrorArc(n)   = arcStart(lm) + (1.0_RP - f)*arcLen(lm)
+         points % mirrorSlack(n) = 2.0_RP*arcLen(l)/MAX(1, last(l) - first(l))
+      END DO
+!
+!     ----------------------------------------------------------------
+!     Where cracks meet, the chain passes the junction once between
+!     each two cracks. Points near the junction on different pieces
+!     are close in the network of cracks even when they are far apart
+!     along the chain. Save the distance along the chain from each point
+!     to the nearest pass of each junction (crackJunction: the curves
+!     start there).
+!     ----------------------------------------------------------------
+!
+      ALLOCATE( points % junctionDist(MAXVAL(chain % crackJunction), points % count) )
+      points % junctionDist = HUGE(1.0_RP)
+      DO l = 1, nCurves
+         j = chain % crackJunction(l)
+         IF ( j == 0 )     CYCLE
+         DO n = 1, points % count
+            points % junctionDist(j,n) = MIN(points % junctionDist(j,n), &
+                                             closedArcDistance(points % arcLength(n), arcStart(l), points % totalLength))
+         END DO
+      END DO
+      END SUBROUTINE SetCrackMirrors
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      LOGICAL FUNCTION isAcrossCrack( points, i, j )
+!
+!     ---------------------------------------------------------------
+!     Whether the points i and j of a chain around cracks are on two
+!     faces of a crack rather than across a gap: one of them is near
+!     the mirror point of the other (SetCrackMirrors), or both are near
+!     the same junction, measured along the chain, as for the legs of a
+!     corner (cornerPathRatio)
+!     ---------------------------------------------------------------
+!
+      IMPLICIT NONE
+      TYPE(ChainPoints) :: points
+      INTEGER           :: i, j
+      REAL(KIND=RP)     :: d, dd
+
+      isAcrossCrack = .FALSE.
+      IF ( .NOT.ALLOCATED(points % mirrorArc) )     RETURN ! Not a chain around cracks
+      d = NORM2(points % x(1:2,i) - points % x(1:2,j))
+!
+!     Through a junction of cracks, which may also be where a crack
+!     meets the outer boundary, so i or j need not be on a crack
+!
+      IF ( SIZE(points % junctionDist, 1) > 0 )     THEN
+         dd = MINVAL(points % junctionDist(:,i) + points % junctionDist(:,j))
+         IF ( dd <= cornerPathRatio*d + MAX(points % mirrorSlack(i), points % mirrorSlack(j)) )     THEN
+            isAcrossCrack = .TRUE.
+            RETURN
+         END IF
+      END IF
+      IF ( points % mirrorArc(i) < 0.0_RP )     RETURN
+      IF ( points % mirrorArc(j) < 0.0_RP )     RETURN
+      dd = closedArcDistance(points % mirrorArc(i), points % arcLength(j), points % totalLength)
+      IF ( dd <= cornerPathRatio*d + points % mirrorSlack(i) )     isAcrossCrack = .TRUE.
+      dd = closedArcDistance(points % mirrorArc(j), points % arcLength(i), points % totalLength)
+      IF ( dd <= cornerPathRatio*d + points % mirrorSlack(j) )     isAcrossCrack = .TRUE.
+      END FUNCTION isAcrossCrack
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      REAL(KIND=RP) FUNCTION closedArcDistance( a, b, total )
+!
+!     ------------------------------------------------------------
+!     The shorter way between the arc lengths a and b along a closed
+!     curve of length total
+!     ------------------------------------------------------------
+!
+      IMPLICIT NONE
+      REAL(KIND=RP) :: a, b, total
+      closedArcDistance = MODULO(ABS(a - b), total)
+      closedArcDistance = MIN(closedArcDistance, total - closedArcDistance)
+      END FUNCTION closedArcDistance
+!
+!////////////////////////////////////////////////////////////////////////
+!
       SUBROUTINE SetChainCorners( points )
 !
 !     ---------------------------------------------------------------
@@ -1697,6 +1846,7 @@
       END DO
 
       CALL SetChainCorners(points)
+      CALL SetCrackMirrors(chain, points)
 
       points % chain => chain
       IF ( n > 0 )     THEN

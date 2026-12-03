@@ -37,3 +37,7 @@ Benchmarks/ControlFiles/EastCoastUS.control
 Benchmarks/ControlFiles/OptimizedInnerAndInterface.control
 Benchmarks/ControlFiles/SlottedInterface.control
 Benchmarks/ControlFiles/PavingWedgeCorner.control
+Benchmarks/ControlFiles/CrackCircleEdges.control
+Benchmarks/ControlFiles/CrackCross.control
+Benchmarks/ControlFiles/CrackCurvedThrough.control
+Benchmarks/ControlFiles/CrackSplitCircle.control

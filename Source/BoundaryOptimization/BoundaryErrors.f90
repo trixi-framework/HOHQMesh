@@ -41,6 +41,18 @@
    USE MultiSegmentModalCurveClass
    USE LegendreAlgorithms
    IMPLICIT NONE
+!
+!  -------------------------------------------------------------------
+!  The errors are reported by the curves of the model. A chain made
+!  around cracks (isCrack) mixes pieces of the cracks and of the outer
+!  boundary, so each of its segments is reported with the chain that
+!  its piece was cut from (crackOwner), at the parameter along that
+!  chain (crackOwnerT). The pieces of the box are not reported.
+!  -------------------------------------------------------------------
+!
+   TYPE, PRIVATE :: SegmentGroups
+      INTEGER, ALLOCATABLE :: g(:) ! Per segment: its report group, 0 if not reported
+   END TYPE SegmentGroups
 
 !  ========
    CONTAINS
@@ -247,7 +259,12 @@
       REAL(KIND=RP)                            :: xs(3), xe(3)
       REAL(KIND=RP)                            :: eL2Norm, eH1Norm
       INTEGER                                  :: normUnit
-      INTEGER                                  :: m, j, c
+      INTEGER                                  :: m, j, c, g, nGroups, nSeg, k, l
+      CHARACTER(LEN=SM_CURVE_NAME_LENGTH), ALLOCATABLE :: names(:)
+      TYPE(SegmentGroups)                , ALLOCATABLE :: groupOf(:)
+      INTEGER                            , ALLOCATABLE :: segJ(:), segC(:)
+      REAL(KIND=RP)                      , ALLOCATABLE :: key(:)
+      REAL(KIND=RP)                                    :: tS, tE, kk
 !
 !     ----------------------------------------------------------------------
 !     If stats are not requested then boundary errors are not written either
@@ -296,32 +313,268 @@
 !     Write them
 !     ----------
 !
-      WRITE(normUnit,*) "Number of boundary curves = ", model % numberOfChains()
-      DO j = 1, model % numberOfChains()
-         obj => modelChains(j) % object
-         CALL castToSMChainedCurve(obj, modelChain)
+      CALL GroupBoundarySegments(project, names, nGroups, groupOf)
 
-         obj => boundaryPolynomials % objectAtIndex(j)
-         CALL castObjToMultiSegmentCurve(obj,boundaryPolynomial)
+      WRITE(normUnit,*) "Number of boundary curves = ", nGroups
+      DO g = 1, nGroups
+!
+!        ----------------------------------------------------------
+!        The segments of the curve, ordered along it. The segments
+!        on the second face of a crack follow those on the first,
+!        going back.
+!        ----------------------------------------------------------
+!
+         nSeg = 0
+         DO j = 1, model % numberOfChains() ! (COUNT is overloaded by FTObjectLibrary)
+            DO c = 1, SIZE(groupOf(j) % g)
+               IF ( groupOf(j) % g(c) == g )     nSeg = nSeg + 1
+            END DO
+         END DO
+         ALLOCATE( segJ(nSeg), segC(nSeg), key(nSeg) )
+         nSeg = 0
+         DO j = 1, model % numberOfChains()
+            obj => modelChains(j) % object
+            CALL castToSMChainedCurve(obj, modelChain)
+            obj => boundaryPolynomials % objectAtIndex(j)
+            CALL castObjToMultiSegmentCurve(obj,boundaryPolynomial)
+            DO c = 1, boundaryPolynomial % nSegments
+               IF ( groupOf(j) % g(c) /= g )     CYCLE
+               nSeg       = nSeg + 1
+               segJ(nSeg) = j
+               segC(nSeg) = c
+               key(nSeg)  = segmentSortKey(modelChain, boundaryPolynomial % cuts(c-1), boundaryPolynomial % cuts(c))
+            END DO
+         END DO
+         DO k = 2, nSeg ! Insertion sort, which keeps the order of equal keys
+            j  = segJ(k); c = segC(k); kk = key(k)
+            l  = k - 1
+            DO WHILE ( l >= 1 )
+               IF ( key(l) <= kk )     EXIT
+               segJ(l+1) = segJ(l); segC(l+1) = segC(l); key(l+1) = key(l)
+               l = l - 1
+            END DO
+            segJ(l+1) = j; segC(l+1) = c; key(l+1) = kk
+         END DO
 
-         WRITE(normUnit,*) TRIM(modelChain % curveName()), ",", boundaryPolynomial % nSegments
+         WRITE(normUnit,*) TRIM(names(g)), ",", nSeg
 
-         DO c = 1, boundaryPolynomial % nSegments
+         DO k = 1, nSeg
+            j   =  segJ(k)
+            c   =  segC(k)
+            obj => modelChains(j) % object
+            CALL castToSMChainedCurve(obj, modelChain)
+            obj => boundaryPolynomials % objectAtIndex(j)
+            CALL castObjToMultiSegmentCurve(obj,boundaryPolynomial)
             gTStart = boundaryPolynomial % cuts(c-1)
             gTEnd   = boundaryPolynomial % cuts(c)
+            l       = modelChain % curveNumberForLocation(0.5_RP*(gTStart + gTEnd))
+            tS      = reportedT(modelChain, gTStart, l)
+            tE      = reportedT(modelChain, gTEnd  , l)
             eL2Norm = project % L2BoundaryError(j) % array(c)
             eH1Norm = project % H1BoundaryError(j) % array(c)
             xs      = boundaryPolynomial % positionAt(gTStart)
             xe      = boundaryPolynomial % positionAt(gTEnd)
 
-            WRITE(normUnit,*) gTStart, xs(1:2), gTEnd, xe(1:2), eL2Norm, eH1Norm
+            WRITE(normUnit,*) tS, xs(1:2), tE, xe(1:2), eL2Norm, eH1Norm
 
          END DO
+         DEALLOCATE( segJ, segC, key )
 
       END DO
 
       CLOSE(normUnit)
 
    END SUBROUTINE WriteBoundaryErrors
+!
+!////////////////////////////////////////////////////////////////////////
+!
+   SUBROUTINE WriteBoundaryErrorSummary(project, iUnit)
+!
+!  ------------------------------------------------------------------
+!  Write the maximum L2 and H1 errors of the segments of each curve
+!  ------------------------------------------------------------------
+!
+      IMPLICIT NONE
+      CLASS(MeshProject), POINTER :: project
+      INTEGER                     :: iUnit
+
+      CHARACTER(LEN=SM_CURVE_NAME_LENGTH), ALLOCATABLE :: names(:)
+      TYPE(SegmentGroups)                , ALLOCATABLE :: groupOf(:)
+      REAL(KIND=RP)                      , ALLOCATABLE :: l2Max(:), h1Max(:)
+      INTEGER                                          :: nGroups, j, c, g
+
+      IF ( .NOT.ALLOCATED(project % L2BoundaryError) )     RETURN
+
+      CALL GroupBoundarySegments(project, names, nGroups, groupOf)
+      ALLOCATE( l2Max(nGroups), h1Max(nGroups) )
+      l2Max = -HUGE(1.0_RP)
+      h1Max = -HUGE(1.0_RP)
+      DO j = 1, SIZE(groupOf)
+         DO c = 1, SIZE(groupOf(j) % g)
+            g = groupOf(j) % g(c)
+            IF ( g == 0 )     CYCLE
+            l2Max(g) = MAX(l2Max(g), project % L2BoundaryError(j) % array(c))
+            h1Max(g) = MAX(h1Max(g), project % H1BoundaryError(j) % array(c))
+         END DO
+      END DO
+
+      WRITE(iUnit,*) "Boundary Error Quality:"
+      WRITE(iUnit,"(A32,4x,A12,A16)") "Boundary Name", "Max L2 Error", "Max H1 Error"
+      DO g = 1, nGroups
+         WRITE(iUnit,"(A32, 2(1PE16.8))") TRIM(names(g)), l2Max(g), h1Max(g)
+      END DO
+      WRITE(iUnit,*) " "
+
+   END SUBROUTINE WriteBoundaryErrorSummary
+!
+!////////////////////////////////////////////////////////////////////////
+!
+   SUBROUTINE GroupBoundarySegments(project, names, nGroups, groupOf)
+!
+!  ------------------------------------------------------------------
+!  Assign each segment of each chain to the curve it is reported with,
+!  in the order the curves are first met
+!  ------------------------------------------------------------------
+!
+      IMPLICIT NONE
+      CLASS(MeshProject), POINTER                      :: project
+      CHARACTER(LEN=SM_CURVE_NAME_LENGTH), ALLOCATABLE :: names(:)
+      INTEGER                                          :: nGroups
+      TYPE(SegmentGroups)                , ALLOCATABLE :: groupOf(:)
+
+      TYPE(SMModel)              , POINTER :: model
+      CLASS(FTMutableObjectArray), POINTER :: boundaryPolynomials
+      CLASS(FTObject)            , POINTER :: obj
+      CLASS(SMChainedCurve)      , POINTER :: modelChain
+      CLASS(MultiSegmentCurve)   , POINTER :: boundaryPolynomial
+      CHARACTER(LEN=SM_CURVE_NAME_LENGTH)  :: name
+      INTEGER                              :: j, c, g, l, nMax
+
+      model               => project % model
+      boundaryPolynomials => project % boundaryPolynomialsArray
+
+      nMax = 0
+      DO j = 1, model % numberOfChains()
+         obj => model % allChains(j) % object
+         CALL castToSMChainedCurve(obj, modelChain)
+         nMax = nMax + modelChain % COUNT()
+      END DO
+      ALLOCATE( names(nMax), groupOf(model % numberOfChains()) )
+      nGroups = 0
+!
+!     ------------------------------------------------------------
+!     The boundary curves first, in the order of the chains, then
+!     the cracks, so that the order is that of the control file
+!     ------------------------------------------------------------
+!
+      DO j = 1, model % numberOfChains()
+         obj => model % allChains(j) % object
+         CALL castToSMChainedCurve(obj, modelChain)
+         IF ( .NOT.ALLOCATED(modelChain % crackOwner) )     THEN
+            CALL FindOrAddGroup(names, nGroups, modelChain % curveName(), g)
+            CYCLE
+         END IF
+         DO l = 1, modelChain % COUNT()
+            IF ( modelChain % crackPiece(l) /= 0 )                CYCLE
+            IF ( LEN_TRIM(modelChain % crackOwner(l)) == 0 )     CYCLE
+            CALL FindOrAddGroup(names, nGroups, modelChain % crackOwner(l), g)
+         END DO
+      END DO
+
+      DO j = 1, model % numberOfChains()
+         obj => model % allChains(j) % object
+         CALL castToSMChainedCurve(obj, modelChain)
+         obj => boundaryPolynomials % objectAtIndex(j)
+         CALL castObjToMultiSegmentCurve(obj,boundaryPolynomial)
+         ALLOCATE( groupOf(j) % g(boundaryPolynomial % nSegments) )
+
+         IF ( .NOT.ALLOCATED(modelChain % crackOwner) )     THEN
+            CALL FindOrAddGroup(names, nGroups, modelChain % curveName(), g)
+            groupOf(j) % g = g
+            CYCLE
+         END IF
+         DO c = 1, boundaryPolynomial % nSegments
+            l    = modelChain % curveNumberForLocation(0.5_RP*(boundaryPolynomial % cuts(c-1) + boundaryPolynomial % cuts(c)))
+            name = modelChain % crackOwner(l)
+            IF ( LEN_TRIM(name) == 0 )     THEN
+               groupOf(j) % g(c) = 0
+            ELSE
+               CALL FindOrAddGroup(names, nGroups, name, groupOf(j) % g(c))
+            END IF
+         END DO
+      END DO
+
+   END SUBROUTINE GroupBoundarySegments
+!
+!////////////////////////////////////////////////////////////////////////
+!
+   SUBROUTINE FindOrAddGroup(names, nGroups, curveName, g)
+!
+!  ---------------------------------------------------------------
+!  The index g of curveName in names(1:nGroups), added at the end
+!  if it is not there yet
+!  ---------------------------------------------------------------
+!
+      IMPLICIT NONE
+      CHARACTER(LEN=*) :: names(:)
+      INTEGER          :: nGroups
+      CHARACTER(LEN=*) :: curveName
+      INTEGER          :: g
+
+      DO g = 1, nGroups
+         IF ( names(g) == curveName )     RETURN
+      END DO
+      nGroups        = nGroups + 1
+      names(nGroups) = curveName
+      g              = nGroups
+
+   END SUBROUTINE FindOrAddGroup
+!
+!////////////////////////////////////////////////////////////////////////
+!
+   REAL(KIND=RP) FUNCTION reportedT( chain, t, l )
+!
+!  -----------------------------------------------------------------
+!  The parameter reported for the chain parameter t on its curve l:
+!  along the chain the piece was cut from for a chain around cracks
+!  -----------------------------------------------------------------
+!
+      IMPLICIT NONE
+      CLASS(SMChainedCurve), POINTER :: chain
+      REAL(KIND=RP)                  :: t
+      INTEGER                        :: l
+      REAL(KIND=RP)                  :: s
+
+      reportedT = t
+      IF ( .NOT.ALLOCATED(chain % crackOwnerT) )     RETURN
+      s = t*chain % COUNT() - l + 1
+      IF ( chain % swapDirection(l) )     s = 1.0_RP - s
+      reportedT = chain % crackOwnerT(1,l) + s*(chain % crackOwnerT(2,l) - chain % crackOwnerT(1,l))
+
+   END FUNCTION reportedT
+!
+!////////////////////////////////////////////////////////////////////////
+!
+   REAL(KIND=RP) FUNCTION segmentSortKey( chain, tStart, tEnd )
+!
+!  -------------------------------------------------------------------
+!  Order of the segments of a curve: by the reported parameter, with
+!  the second face of a crack (crackPiece < 0) after the first, going
+!  back. The reported parameters lie in [0, 1].
+!  -------------------------------------------------------------------
+!
+      IMPLICIT NONE
+      CLASS(SMChainedCurve), POINTER :: chain
+      REAL(KIND=RP)                  :: tStart, tEnd
+      INTEGER                        :: l
+      REAL(KIND=RP)                  :: tMid
+
+      tMid           = 0.5_RP*(tStart + tEnd)
+      l              = chain % curveNumberForLocation(tMid)
+      segmentSortKey = reportedT(chain, tMid, l)
+      IF ( .NOT.ALLOCATED(chain % crackPiece) )     RETURN
+      IF ( chain % crackPiece(l) < 0 )     segmentSortKey = 2.0_RP - segmentSortKey
+
+   END FUNCTION segmentSortKey
 
    END Module BoundaryErrorModule

@@ -59,6 +59,10 @@
          INTEGER                                            :: numberOfCurvesInChain
          INTEGER                                            :: numberOfPointsInChain
          LOGICAL                                            :: isCircular
+         LOGICAL                                            :: isCrack    ! A closed chain around cracks (CRACK_BOUNDARIES)
+         LOGICAL                                            :: isRegion   ! Mesh inside: a part of the domain cut off by cracks
+         INTEGER, DIMENSION(:), ALLOCATABLE                 :: crackPiece ! See SMChainedCurve
+         INTEGER, DIMENSION(:), ALLOCATABLE                 :: crackMirror, crackJunction ! See SMChainedCurve
          REAL(KIND=RP)                                      :: boundingBox(6)
          CLASS(FTMutableobjectArray), POINTER               :: chain  => NULL()
          INTEGER, DIMENSION(:), ALLOCATABLE                 :: curveStartIndices
@@ -102,6 +106,8 @@
          self % numberOfCurvesInChain = 0
          self % numberOfPointsInChain = 0
          self % isCircular            = .FALSE.
+         self % isCrack               = .FALSE.
+         self % isRegion              = .FALSE.
          self % boundingBox           = 0.0_RP
 
          ALLOCATE(self % chain)

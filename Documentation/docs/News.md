@@ -2,6 +2,10 @@
 
 ## Changes in the v1.7 lifecycle
 
+- Add feature to mesh `CRACK_BOUNDARIES` that are open curves in the domain (#205). Each crack is paved from
+  both faces, so the mesh has coincident but unconnected nodes along the crack and is split there. A crack
+  can lie free inside the domain, meet other cracks, or reach the outer boundary and cut the domain into
+  separate parts. Boundary errors are still reported under the curve names given in the control file.
 - Pave the outer and inner boundaries (#202). The elements along the `OUTER_BOUNDARY` and `INNER_BOUNDARIES` are
   paved from the curve, one-sided, at the size of the quadtree grid at the curve, before the interfaces are paved.
   Paving is ON by default and is switched off with `paving = OFF` in the `OUTER_BOUNDARY` or `INNER_BOUNDARIES`

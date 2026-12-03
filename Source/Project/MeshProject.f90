@@ -181,7 +181,9 @@
 !
          CHARACTER(LEN=DEFAULT_CHARACTER_LENGTH) :: msg
          CLASS(FTValueDictionary)  , POINTER     :: controlDict, modelDict, matBlockdict, topoDict
+         CLASS(FTValueDictionary)  , POINTER     :: backgroundGridDict
          CLASS(FTObject)           , POINTER     :: obj
+         TYPE(BackgroundGridParameters)          :: backgroundGrid
 !
 !        ----------
 !        Interfaces
@@ -240,8 +242,25 @@
 !        Read the model file
 !        -------------------
 !
+!
+!        ------------------------------------------------------------
+!        Cracks that reach the box of the background grid make it the
+!        outer boundary, so the model needs the box when it is given
+!        ------------------------------------------------------------
+!
          ALLOCATE(self % model)
-         CALL self % model % initWithContentsOfDictionary( modelDict )
+         obj => controlDict % objectForKey(key = BACKGROUND_GRID_KEY)
+         backgroundGridDict => valueDictionaryFromObject(obj)
+         IF ( .NOT.backgroundGridDict % containsKey(key = GRID_SIZE_KEY) )     THEN
+            CALL SetBackgroundGridBlock( backgroundGrid, backgroundGridDict )
+            IF(ReturnOnFatalError())     RETURN
+            CALL self % model % initWithContentsOfDictionary( modelDict, &
+                                                             boxMin = backgroundGrid % x0(1:2), &
+                                                             boxMax = backgroundGrid % x0(1:2) + &
+                                                                      backgroundGrid % N(1:2)*backgroundGrid % dx(1:2) )
+         ELSE
+            CALL self % model % initWithContentsOfDictionary( modelDict )
+         END IF
          IF(ReturnOnFatalError())     RETURN
 
          CALL CheckChainContinuity( self )
@@ -669,6 +688,16 @@
          IF( .NOT. backgroundGridDict % containsKey(key = GRID_SIZE_KEY))     THEN
 
             backgroundGrid % backgroundGridSize = 2*backgroundGrid % dx
+!
+!           ---------------------------------------------------------
+!           When cracks made the box the outer boundary curve, extend
+!           the grid past it, as for any outer boundary
+!           ---------------------------------------------------------
+!
+            IF ( self % model % outerBoundaryFromBox )     THEN
+               backgroundGrid % x0(1:2) = backgroundGrid % x0(1:2) - 2*backgroundGrid % dx(1:2)
+               backgroundGrid % N(1:2)  = backgroundGrid % N(1:2) + 4
+            END IF
 
             xMax                  = backgroundGrid % x0 + backgroundGrid % N*backgroundGrid % dx
             backgroundGrid % xMax = xMax
@@ -1506,6 +1535,9 @@
 !        ---------------
 !
          CLASS(ChainedSegmentedCurve), POINTER :: segmentedOuterBoundary => NULL()
+         CLASS(FTLinkedListIterator) , POINTER :: iterator
+         CLASS(FTObject)             , POINTER :: obj
+         CLASS(SMChainedCurve)       , POINTER :: chain
          INTEGER                               :: curveID
          CHARACTER(LEN=128)                    :: msg
          CLASS(FTLinkedList)         , POINTER :: controlsList => NULL()
@@ -1539,6 +1571,33 @@
             topB    = segmentedOuterBoundary % boundingBox(BBOX_TOP)
             bottomB = segmentedOuterBoundary % boundingBox(BBOX_BOTTOM)
             CALL releaseChainChainedSegmentedCurve(segmentedOuterBoundary)
+!
+!           ------------------------------------------------------------
+!           Where cracks cut the domain into parts, the outer chain goes
+!           around one and an inner chain marked isRegion around each of
+!           the others (see ConstructCrackNetworks). The box must hold
+!           them all.
+!           ------------------------------------------------------------
+!
+            IF ( ASSOCIATED(model % innerBoundaries) )     THEN
+               ALLOCATE(iterator)
+               CALL iterator % initWithFTLinkedList(model % innerBoundaries)
+               CALL iterator % setToStart()
+               DO WHILE ( .NOT.iterator % isAtEnd() )
+                  obj => iterator % object()
+                  CALL castToSMChainedCurve(obj, chain)
+                  IF ( chain % isRegion )     THEN
+                     segmentedOuterBoundary => allocAndInitSegmentedChainFromChain( chain, curveID, h, controlsList )
+                     leftB   = MIN(leftB  , segmentedOuterBoundary % boundingBox(BBOX_LEFT))
+                     rightB  = MAX(rightB , segmentedOuterBoundary % boundingBox(BBOX_RIGHT))
+                     topB    = MAX(topB   , segmentedOuterBoundary % boundingBox(BBOX_TOP))
+                     bottomB = MIN(bottomB, segmentedOuterBoundary % boundingBox(BBOX_BOTTOM))
+                     CALL releaseChainChainedSegmentedCurve(segmentedOuterBoundary)
+                  END IF
+                  CALL iterator % moveToNext()
+               END DO
+               CALL releaseFTLinkedListIteratorClass(iterator)
+            END IF
          ELSE
             msg = "To automatically create background grid, the model needs an outer boundary curve"
             CALL ThrowErrorExceptionOfType(poster = "BuildbackgroundGridFromModel",msg = msg,typ = FT_ERROR_FATAL)
