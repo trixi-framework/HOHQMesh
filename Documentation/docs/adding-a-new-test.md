@@ -21,6 +21,11 @@ procedure:
    Benchmarks/ControlFiles/NewTestMesh.control
    ```
 
+A test of the fallbacks, which mesh a curve when paving fails, goes in
+`/Benchmarks/FallbackBenchmarkFiles.txt` instead.
+The test suite meshes the control files listed there with paving switched off for every curve (`pavingEnabled` in `ProgramGlobals.f90`), and so does `-generateTest`.
+Add the control file to that list *before* step 3, so that the benchmark file is generated without paving.
+
 To execute the tests locally type
 ```
 ./HOHQMesh -test -path <pathToBenchmarks>

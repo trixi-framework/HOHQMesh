@@ -104,11 +104,6 @@
          INTEGER                    , ALLOCATABLE :: boundaryCurveMap(:) ! Tells which chain a curve is in
          INTEGER, DIMENSION(:)      , ALLOCATABLE :: curveType           ! Either a boundary or an interface
          TYPE(CurveAndChain)        , ALLOCATABLE :: curveForID(:)       ! Built on the first curveWithID
-         LOGICAL                                  :: interfacePaving     ! paving = ON/OFF in INTERFACE_BOUNDARIES
-         LOGICAL                                  :: outerPaving         ! paving = ON/OFF/GRADED in OUTER_BOUNDARY
-         LOGICAL                                  :: innerPaving         ! paving = ON/OFF/GRADED in INNER_BOUNDARIES
-         LOGICAL                                  :: outerGraded         ! paving = GRADED in OUTER_BOUNDARY
-         LOGICAL                                  :: innerGraded         ! paving = GRADED in INNER_BOUNDARIES
 !
 !        ========
          CONTAINS
@@ -146,11 +141,6 @@
          self % numberOfOuterCurves         =  0
          self % numberOfInnerCurves         =  0
          self % numberOfInterfaceCurves     =  0
-         self % interfacePaving             = .TRUE.
-         self % outerPaving                 = .TRUE.
-         self % innerPaving                 = .TRUE.
-         self % outerGraded                 = .FALSE.
-         self % innerGraded                 = .FALSE.
 
          IF( .NOT.ASSOCIATED(modelDict)) RETURN
          CALL constructModelFromDictionary( self, modelDict )
@@ -279,7 +269,7 @@
 
             obj               => modelDict % objectForKey(key = OUTER_BOUNDARY_BLOCK_KEY)
             outerBoundaryDict => valueDictionaryFromObject(obj)
-            self % outerPaving = pavingSwitch( outerBoundaryDict, OUTER_BOUNDARY_BLOCK_KEY, self % outerGraded )
+            CALL WarnObsoletePavingKey( outerBoundaryDict, OUTER_BOUNDARY_BLOCK_KEY )
 
             CALL ConstructOuterBoundary( self, outerBoundaryDict )
             IF(ReturnOnFatalError())     RETURN
@@ -298,7 +288,7 @@
 
             obj                 => modelDict % objectForKey(key = INNER_BOUNDARIES_BLOCK_KEY)
             innerBoundariesDict => valueDictionaryFromObject(obj)
-            self % innerPaving  =  pavingSwitch( innerBoundariesDict, INNER_BOUNDARIES_BLOCK_KEY, self % innerGraded )
+            CALL WarnObsoletePavingKey( innerBoundariesDict, INNER_BOUNDARIES_BLOCK_KEY )
             obj                 => innerBoundariesDict % objectForKey(key = "LIST")
             innerBoundariesList => linkedListFromObject(obj)
 
@@ -316,15 +306,13 @@
 !        Import interface boundaries, if any
 !        -----------------------------------
 !
-!        Paving is ON unless the INTERFACE_BOUNDARIES block switches it off.
-!
          IF ( modelDict% containsKey(key = INTERFACE_BOUNDARIES_BLOCK_KEY) )     THEN
             ALLOCATE( self % interfaceBoundaries )
             CALL self % interfaceBoundaries % init()
 
             obj                 => modelDict % objectForKey(key = INTERFACE_BOUNDARIES_BLOCK_KEY)
             innerBoundariesDict => valueDictionaryFromObject(obj)
-            self % interfacePaving = pavingSwitch( innerBoundariesDict, INTERFACE_BOUNDARIES_BLOCK_KEY )
+            CALL WarnObsoletePavingKey( innerBoundariesDict, INTERFACE_BOUNDARIES_BLOCK_KEY )
 
             obj                 => innerBoundariesDict % objectForKey(key = "LIST")
             innerBoundariesList => linkedListFromObject(obj)
@@ -402,23 +390,13 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      LOGICAL FUNCTION pavingSwitch( boundaryDict, blockName, graded )
+      SUBROUTINE WarnObsoletePavingKey( boundaryDict, blockName )
 !
 !        -------------------------------------------------------
-!        Reads the optional paving switch of an OUTER_BOUNDARY,
-!        INNER_BOUNDARIES or INTERFACE_BOUNDARIES block, which
-!        must come before the first chain or curve in the block:
-!
-!         \begin{INNER_BOUNDARIES}
-!            paving = ON, OFF or GRADED (optional, default ON)
-!            \begin{CHAIN}
-!            ...
-!         \end{INNER_BOUNDARIES}
-!
-!        The switch applies to all chains of the block. GRADED
-!        (paving with a graded band, see interface-meshing.md)
-!        is only read when graded is present, i.e. not for
-!        INTERFACE_BOUNDARIES; it returns .TRUE. with graded set.
+!        The paving key of the OUTER_BOUNDARY, INNER_BOUNDARIES
+!        and INTERFACE_BOUNDARIES blocks is no longer used: all
+!        chains are paved, with a fallback where paving fails.
+!        Old control files still run, with a warning.
 !        -------------------------------------------------------
 !
          IMPLICIT NONE
@@ -429,50 +407,22 @@
 !
          CLASS(FTValueDictionary), POINTER :: boundaryDict
          CHARACTER(LEN=*)                  :: blockName
-         LOGICAL, OPTIONAL                 :: graded
 !
 !        ---------------
 !        Local variables
 !        ---------------
 !
-         CHARACTER(LEN=LINE_LENGTH) :: str
+         CHARACTER(LEN=LINE_LENGTH) :: msg
 
-         pavingSwitch = .TRUE.
-         IF ( PRESENT(graded) )     graded = .FALSE.
          IF ( .NOT. boundaryDict % containsKey(key = PAVING_KEY) )     RETURN
 
-         str = boundaryDict % stringValueForKey(key             = PAVING_KEY, &
-                                                requestedLength = LINE_LENGTH)
-         SELECT CASE ( TRIM(ADJUSTL(str)) )
-            CASE ( "ON" )
-               pavingSwitch = .TRUE.
-            CASE ( "OFF" )
-               pavingSwitch = .FALSE.
-            CASE ( "GRADED" )
-               IF ( PRESENT(graded) )     THEN
-                  graded = .TRUE.
-               ELSE
-                  CALL ThrowErrorExceptionOfType(poster = "pavingSwitch",                                         &
-                                                 msg    = "paving = GRADED is not available in " //              &
-                                                          TRIM(blockName) // ". Using ON.",                      &
-                                                 typ    = FT_ERROR_WARNING)
-               END IF
-            CASE DEFAULT
-               IF ( PRESENT(graded) )     THEN
-                  CALL ThrowErrorExceptionOfType(poster = "pavingSwitch",                                         &
-                                                 msg    = "Unknown value for paving in " // TRIM(blockName) //   &
-                                                          ": " // TRIM(str) // ". Use ON, OFF or GRADED." //     &
-                                                          " Using ON.",                                          &
-                                                 typ    = FT_ERROR_WARNING)
-               ELSE
-                  CALL ThrowErrorExceptionOfType(poster = "pavingSwitch",                                         &
-                                                 msg    = "Unknown value for paving in " // TRIM(blockName) //   &
-                                                          ": " // TRIM(str) // ". Use ON or OFF. Using ON.",     &
-                                                 typ    = FT_ERROR_WARNING)
-               END IF
-         END SELECT
+         msg = "The paving key in " // TRIM(blockName) // " is no longer used and "   // &
+               "can be removed. All curves are paved, with a fallback where paving fails."
+         CALL ThrowErrorExceptionOfType(poster = "WarnObsoletePavingKey", &
+                                        msg    = msg,                     &
+                                        typ    = FT_ERROR_WARNING)
 
-      END FUNCTION pavingSwitch
+      END SUBROUTINE WarnObsoletePavingKey
 !
 !////////////////////////////////////////////////////////////////////////
 !

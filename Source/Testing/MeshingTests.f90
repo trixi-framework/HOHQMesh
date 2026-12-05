@@ -92,10 +92,7 @@
       TYPE(TestSuiteManager)                  :: testSuite
       CHARACTER(LEN=1), POINTER               :: optData(:)
       CHARACTER(LEN=1), ALLOCATABLE           :: optDataA(:)
-      CHARACTER(LEN=DEFAULT_FILE_PATH_LENGTH) :: fullPath, path, str
-      INTEGER                                 :: k, fUnit, nControlFiles
-      LOGICAL                                 :: exst
-      CHARACTER(LEN=ERROR_MESSAGE_LENGTH)     :: msg
+      CHARACTER(LEN=DEFAULT_FILE_PATH_LENGTH) :: fullPath
 !
 !     --------------
 !     Test functions
@@ -107,6 +104,7 @@
       EXTERNAL :: legendreApproximationTests, SmoothnessCheck, CircleTest, BlobBreaksTest
       EXTERNAL :: ScannerTests, SegmentedCurveCheck, MultiSegmentNodalCurveTest, NodalCircleTest
       EXTERNAL :: MultiSegmentModalCurveTest
+      LOGICAL, EXTERNAL :: ReturnOnFatalError
 !
 !     ------------------------------------------------------------------------------------
 !     The control files are located in a Benchmarks directory at the end of (if not empty)
@@ -158,6 +156,7 @@
       CALL AddModuleTest(testSuite, ProjectInputErrorTests, "Project Input Error Tests")
       CALL AddModuleTest(testSuite, MaterialNameTests, "Material Name Tests")
       CALL AddModuleTest(testSuite, ProjectOptionTests, "Project Option Tests")
+      CALL AddModuleTest(testSuite, PavingReportTests, "Paving Report Tests")
       CALL AddModuleTest(testSuite, SharpCornerRuleTests, "Sharp Corner Rule Tests")
       CALL AddModuleTest(testSuite, SharpInterfaceSizingTests, "Sharp Interface Sizing Tests")
       CALL AddModuleTest(testSuite, RemeshForAccuracyTests, "Remesh For Accuracy Tests")
@@ -195,21 +194,65 @@
       CALL testSuite % addTestSubroutineWithName(SimpleExtrusionTests,"Simple Extrusion Tests", optData)
       DEALLOCATE(optDataA)
 !
-!     --------------------------------
-!     Get the list of meshing tests...
-!     --------------------------------
+!     ------------------------------------------------------------
+!     The meshing tests. Those in FallbackBenchmarkFiles.txt (if it
+!     exists) test the fallbacks for paving: they are meshed with
+!     paving switched off (pavingEnabled).
+!     ------------------------------------------------------------
 !
-      path = pathToTestFiles
+      CALL AddControlFileTests(testSuite, pathToTestFiles, "Benchmarks/BenchmarkFiles.txt", &
+                               required = .TRUE., withoutPaving = .FALSE.)
+      IF(ReturnOnFatalError()) RETURN
+      CALL AddControlFileTests(testSuite, pathToTestFiles, "Benchmarks/FallbackBenchmarkFiles.txt", &
+                               required = .FALSE., withoutPaving = .TRUE.)
+!
+!     -------------
+!     Run the tests
+!     -------------
+!
+      CALL testSuite % performTests(numberOfFailedTests)
+      CALL finalizeSharedAssertionsManager
 
+   END SUBROUTINE RunTests
+!
+!////////////////////////////////////////////////////////////////////////
+!
+   SUBROUTINE AddControlFileTests(testSuite, pathToTestFiles, listName, required, withoutPaving)
+      IMPLICIT NONE
+!
+!     ------------------------------------------------------------
+!     Add a meshing test for each control file in the list listName
+!     (one path per line, relative to the HOHQMesh directory). A
+!     missing list is a fatal error if it is required. The tests
+!     of a list withoutPaving are meshed with paving switched off.
+!     ------------------------------------------------------------
+!
+      TYPE(TestSuiteManager) :: testSuite
+      CHARACTER(LEN=*)       :: pathToTestFiles, listName
+      LOGICAL                :: required, withoutPaving
+!
+!     ---------------
+!     Local variables
+!     ---------------
+!
+      CHARACTER(LEN=1), POINTER               :: optData(:)
+      CHARACTER(LEN=1), ALLOCATABLE           :: optDataA(:)
+      CHARACTER(LEN=DEFAULT_FILE_PATH_LENGTH) :: fullPath, path, str
+      INTEGER                                 :: k, fUnit, nControlFiles
+      LOGICAL                                 :: exst
+      CHARACTER(LEN=ERROR_MESSAGE_LENGTH)     :: msg
+
+      path = pathToTestFiles
       IF ( TRIM(path) == "" )     THEN
-         fullPath =  "Benchmarks/BenchmarkFiles.txt"
+         fullPath = listName
       ELSE
          CALL ConvertToPath(path)
-         CALL JoinFilePath(path, "Benchmarks/BenchmarkFiles.txt", fullPath) ! (path, fileName, fullName)
+         CALL JoinFilePath(path, listName, fullPath) ! (path, fileName, fullName)
       END IF
 
       INQUIRE( FILE = fullPath, EXIST = exst )
       IF (.NOT.exst) THEN
+         IF ( .NOT. required )     RETURN
          WRITE(msg, *) "Unable to open the list of test files: " // TRIM(ADJUSTL(fullPath))
          CALL ThrowErrorExceptionOfType(poster = "RunTests",    &
                                         msg    = msg,           &
@@ -224,13 +267,13 @@
 !     -------------------------
 !
       nControlFiles = 0
-
       DO
          READ(UNIT = fUnit, FMT = '(A)', END = 1000) str
          nControlFiles = nControlFiles + 1
       END DO
 1000  CONTINUE
 
+      IF ( ALLOCATED(controlFiles) )     DEALLOCATE(controlFiles)
       ALLOCATE(controlFiles(nControlFiles))
       REWIND(fUnit)
 !
@@ -242,12 +285,14 @@
          READ(UNIT = fUnit, FMT = '(A)') str
          controlFiles(k) = TRIM(str)
       END DO
+      CLOSE(fUnit)
 !
 !     -------------------------------------
 !     Add the tests of meshes to test suite
 !     -------------------------------------
 !
       DO k = 1, SIZE(controlFiles)
+         IF ( LEN_TRIM(controlFiles(k)) == 0 )     CYCLE
 
          IF ( TRIM(pathToTestFiles) == "" )     THEN
             fullPath =  controlFiles(k)
@@ -261,19 +306,81 @@
          ALLOCATE(optData(SIZE(optDataA)))
          optData = optDataA
 
-         CALL testSuite % addTestSubroutineWithName(testWithControlfile,"ControlFile: " // TRIM(controlFiles(k)), optData)
+         IF ( withoutPaving )     THEN
+            CALL testSuite % addTestSubroutineWithName(testWithControlfileWithoutPaving,                     &
+                                                       "ControlFile (no paving): " // TRIM(controlFiles(k)), &
+                                                       optData)
+         ELSE
+            CALL testSuite % addTestSubroutineWithName(testWithControlfile,"ControlFile: " // TRIM(controlFiles(k)), &
+                                                       optData)
+         END IF
          DEALLOCATE(optDataA)
       END DO
-!
-!     -------------
-!     Run the tests
-!     -------------
-!
-      CALL testSuite % performTests(numberOfFailedTests)
-      CALL finalizeSharedAssertionsManager
       DEALLOCATE(controlFiles)
 
-   END SUBROUTINE RunTests
+   END SUBROUTINE AddControlFileTests
+!
+!////////////////////////////////////////////////////////////////////////
+!
+   LOGICAL FUNCTION isFallbackBenchmark(controlFileName)
+      IMPLICIT NONE
+!
+!     ------------------------------------------------------------
+!     True if controlFileName is listed in
+!     Benchmarks/FallbackBenchmarkFiles.txt (relative to the current
+!     directory, like controlFileName). -generateTest then meshes it
+!     with paving switched off, as the test suite does.
+!     ------------------------------------------------------------
+!
+      CHARACTER(LEN=*) :: controlFileName
+!
+!     ---------------
+!     Local variables
+!     ---------------
+!
+      CHARACTER(LEN=DEFAULT_FILE_PATH_LENGTH) :: str, fileName
+      INTEGER                                 :: fUnit, ios
+      LOGICAL                                 :: exst
+
+      isFallbackBenchmark = .FALSE.
+      INQUIRE( FILE = "Benchmarks/FallbackBenchmarkFiles.txt", EXIST = exst )
+      IF ( .NOT. exst )     RETURN
+
+      fileName = ADJUSTL(controlFileName)
+      IF ( fileName(1:2) == "./" )     fileName = fileName(3:)
+
+      OPEN(NEWUNIT = fUnit, FILE = "Benchmarks/FallbackBenchmarkFiles.txt")
+      DO
+         READ(fUnit, FMT = "(A)", IOSTAT = ios) str
+         IF ( ios /= 0 )     EXIT
+         IF ( TRIM(ADJUSTL(str)) == TRIM(fileName) )     THEN
+            isFallbackBenchmark = .TRUE.
+            EXIT
+         END IF
+      END DO
+      CLOSE(fUnit)
+
+   END FUNCTION isFallbackBenchmark
+!
+!////////////////////////////////////////////////////////////////////////
+!
+   SUBROUTINE testWithControlfileWithoutPaving(optData)
+      USE ProgramGlobals, ONLY: pavingEnabled
+      IMPLICIT NONE
+!
+!     ------------------------------------------------------------
+!     A meshing test with paving switched off for all chains, which
+!     tests the fallbacks: projection for the outer and inner
+!     boundaries and moving grid nodes onto interface curves
+!     ------------------------------------------------------------
+!
+      CHARACTER(LEN=1), POINTER, OPTIONAL :: optData(:)
+
+      pavingEnabled = .FALSE.
+      CALL testWithControlfile(optData)
+      pavingEnabled = .TRUE.
+
+   END SUBROUTINE testWithControlfileWithoutPaving
 !
 !////////////////////////////////////////////////////////////////////////
 !

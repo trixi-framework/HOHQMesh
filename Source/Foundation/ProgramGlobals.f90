@@ -101,6 +101,7 @@
          INTEGER, PARAMETER :: numCurvePoints = 500
 
          INTEGER       :: minNumberOfElementsInsideArea = 4
+         REAL(KIND=RP) :: innerBoundaryCellSizeFactor = 1.5_RP
          REAL(KIND=RP) :: curvatureFactor         = 2.0_RP
          REAL(KIND=RP) :: curveSubdivisionFactor  = 15.0_RP
          REAL(KIND=RP) :: minimizationTolerance   = 1.0E-7_RP
@@ -143,25 +144,26 @@
          INTEGER       :: refinementType          = 2
 !
 !        -----------------------------------------------------
-!        Interface paving parameters. See interface-meshing.md
-!        in the Documentation for a description. The ON/OFF
-!        switches are SMModel % interfacePaving, outerPaving and
-!        innerPaving, read from the control file, and paving =
-!        GRADED sets SMModel % outerGraded and innerGraded.
+!        Paving parameters. See interface-meshing.md in the
+!        Documentation for a description. All chains are paved,
+!        with a fallback for a chain where paving fails.
+!        pavingEnabled is a developer switch, not set from the
+!        control file: without it, every chain uses its fallback
+!        (the test suite uses it to test the fallbacks).
 !        -----------------------------------------------------
 !
+         LOGICAL            :: pavingEnabled        = .TRUE.
          REAL(KIND=RP)      :: paveBandWidth        = 1.5_RP
          REAL(KIND=RP)      :: paveWedgeAngle       = 120.0_RP
          REAL(KIND=RP)      :: paveFanAngle         = 240.0_RP
          REAL(KIND=RP)      :: paveFan4Angle        = 300.0_RP ! Above it, a fan of four elements
-         REAL(KIND=RP)      :: paveRowGrowth        = 1.4_RP   ! paving = GRADED: height of the second row
-         REAL(KIND=RP)      :: paveGradedBandFactor = 11.0_RP  ! paving = GRADED: the band is this much wider
          REAL(KIND=RP)      :: paveMaxTurn          = 30.0_RP  ! Interfaces
          REAL(KIND=RP)      :: paveBoundaryMaxTurn  = 30.0_RP  ! Outer and inner boundaries
          REAL(KIND=RP)      :: paveBoundaryMinSizeFraction = 0.6_RP ! Of the quadtree size, for the turn limit
          INTEGER            :: paveSamplesPerCurve = 0
          INTEGER, PARAMETER :: MAX_PAVED_CHAIN_ID  = 9999
          LOGICAL            :: chainWasPaved(0:MAX_PAVED_CHAIN_ID) = .FALSE.
+         INTEGER            :: pavingFailure(0:MAX_PAVED_CHAIN_ID) = 0 ! Why paving failed, see PAVE_FAILED_*
          INTEGER            :: boundarySmoothingPasses = 1
 !
 !        -----------

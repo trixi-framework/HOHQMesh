@@ -44,7 +44,6 @@
 %
 \begin{MODEL}
     \begin{INNER_BOUNDARIES}
-       paving = GRADED
        \begin{CHAIN}
            name = Airfoil
            \begin{PARAMETRIC_EQUATION_CURVE}

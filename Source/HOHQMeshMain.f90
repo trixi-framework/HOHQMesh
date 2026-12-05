@@ -55,6 +55,7 @@
          USE MeshQualityAnalysisClass
          USE HOHQMeshModule
          USE MeshingTests
+         USE ProgramGlobals, ONLY: pavingEnabled
          IMPLICIT NONE
 !
 !        --------------------
@@ -110,6 +111,18 @@
          ELSE
 
             ALLOCATE(project)
+!
+!           ------------------------------------------------------
+!           The benchmarks of the fallbacks are meshed without
+!           paving, in the test suite and when they are generated
+!           ------------------------------------------------------
+!
+            IF ( generateTest )     THEN
+               IF ( isFallbackBenchmark(controlFileName) )     THEN
+                  pavingEnabled = .FALSE.
+                  PRINT *, "Listed in Benchmarks/FallbackBenchmarkFiles.txt: meshed without paving"
+               END IF
+            END IF
 
             CALL ReadControlFile(controlFileName, projectDict)
             CALL trapExceptions ! Abort on errors in the control file before using it

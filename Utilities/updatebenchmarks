@@ -3,11 +3,14 @@
 # Regenerate the benchmark data of the regression tests and refresh the
 # reference plot and stats files.
 #
-# For each control file listed in Benchmarks/BenchmarkFiles.txt (or only
-# the control files given as arguments) this script
+# For each control file listed in Benchmarks/BenchmarkFiles.txt and
+# Benchmarks/FallbackBenchmarkFiles.txt (or only the control files given as
+# arguments) this script
 #   1. runs ./HOHQMesh -generateTest -f <control file>, which rewrites the
 #      "test file name" file in Benchmarks/BenchmarkData and writes the
-#      mesh, plot and stats files to the Benchmarks/*/Tests folders
+#      mesh, plot and stats files to the Benchmarks/*/Tests folders. The
+#      control files of FallbackBenchmarkFiles.txt are meshed without
+#      paving, as in the test suite
 #   2. copies the plot and stats files from Benchmarks/PlotFiles/Tests and
 #      Benchmarks/StatsFiles/Tests to Benchmarks/PlotFiles/Benchmarks and
 #      Benchmarks/StatsFiles/Benchmarks
@@ -120,7 +123,7 @@ if [ ${#controlFiles[@]} -eq 0 ]; then
    while read -r line; do
       line=${line%"${line##*[![:space:]]}"}   # trailing blanks and Windows line endings
       if [ -n "$line" ]; then controlFiles+=("$line"); fi
-   done < Benchmarks/BenchmarkFiles.txt
+   done < <(cat Benchmarks/BenchmarkFiles.txt Benchmarks/FallbackBenchmarkFiles.txt 2>/dev/null)
 fi
 
 # Put back the files of the current control file if all of the committed

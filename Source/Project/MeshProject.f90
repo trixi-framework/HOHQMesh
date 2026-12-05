@@ -942,7 +942,8 @@
             CALL ComputeCurveDistanceScales( self % sizer )
          END IF
 
-         IF ( ASSOCIATED( self % model % interfaceBoundaries ) ) THEN
+         IF ( ASSOCIATED( self % model % interfaceBoundaries ) .OR. &
+              ASSOCIATED( self % model % innerBoundaries ) ) THEN
             CALL ComputeInterfaceCurveScales( self % sizer )
          END IF
 !
@@ -1085,7 +1086,8 @@
             IF ( numberOfNewPoints == 0 )     EXIT
 
             CALL ComputeCurveDistanceScales( self % sizer )
-            IF ( ASSOCIATED( self % model % interfaceBoundaries ) ) THEN
+            IF ( ASSOCIATED( self % model % interfaceBoundaries ) .OR. &
+                 ASSOCIATED( self % model % innerBoundaries ) ) THEN
                CALL ComputeInterfaceCurveScales( self % sizer )
             END IF
          END DO

@@ -123,6 +123,7 @@
             CALL ReportMeshGenerationFailure(errorCode)
             symmetryCurve => project % model % symmetryCurve()
             IF ( ASSOCIATED(symmetryCurve) ) CALL MakeMeshSymmetric(project, symmetryCurve)
+            CALL ReportPavingFailures(project)
 
          CALL stopwatch % stop()
 !
