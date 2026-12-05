@@ -9,6 +9,7 @@ HOHQMesh has three types of boundary curves, each defined as a closed chain of c
 
 - **Outer boundary**: all elements outside of this curve are removed.
 - **Inner boundaries**: all elements inside any of these curves are removed, which creates holes.
+- **Crack boundaries**: open curves, but the model turns them into closed chains of the outer and inner boundaries before meshing, see [Cracks](#cracks).
 - **Interface boundaries**: neither side is cut out of the mesh. Instead, the mesh is made to conform to
   the curve, so that element edges lie along it, and both sides of the curve are meshed. Interfaces are
   used to separate materials (see the [ISM-MM format](TheISMMeshFileFormats.md#BaseMaterialDefinition)),
@@ -323,6 +324,83 @@ gain. The outer boundary has its own rule, the same size anywhere inside its bou
 A wider band (the wider widths below) must not reach another curve. If it does, that width fails
 and the next one is tried.
 
+#### Cracks
+
+A crack is a slit of zero width: the mesh is on both sides of it, but the two sides share no edges.
+For the input, see [The Model](the-model.md). Meshing does not see the open curves of the `CRACK_BOUNDARIES` block.
+`ConstructCrackNetworks` (`SMModel.f90`) turns them into closed chains of
+the outer and inner boundaries, and from then on a crack is paved like a one-sided boundary, with the differences listed below.
+
+**The chains.** The cracks are cut where an end lies on another crack or on the outer boundary (within `CRACK_JOIN_FRACTION`, 1% of the length of the shortest crack;
+the end is moved onto the other curve), and where two curves cross.
+Parts of a crack outside of the domain are dropped.
+The pieces between the cuts are the edges of a graph.
+Each piece of a crack gets two half edges, one
+along each face: forward, named `<name>_1`, and backward, `<name>_2`. A piece of the outer boundary gets one, with the domain on its left.
+A walk follows the half edges with the domain on its left;
+at each graph node it takes the next half edge clockwise from the one it came along, which at a crack tip is the way back.
+Each walk becomes a chain:
+
+- A walk around cracks that do not touch the outer boundary encloses no area. It becomes an inner
+  boundary chain, marked `isCrack`. Its curve goes out along one face and back along the other.
+- The walks that contain pieces of the outer boundary go around the parts into which the cracks cut
+  the domain. The first one replaces the outer boundary. Without an `OUTER_BOUNDARY` it replaces
+  the box of the background grid (`outerBoundaryFromBox`), which gets the names `Bottom`, `Right`,
+  `Top` and `Left`. Every other walk becomes an inner chain marked `isRegion`, with the mesh *inside*, like the outer boundary.
+- A walk of crack pieces that encloses area (cracks forming a closed loop) is an error, as this should be made an **interface boundary**.
+
+Each curve of these chains records where it came from via `crackPiece` (+p or -p for piece p forward or
+backward, 0 for the outer boundary), `crackMirror` (the curve of the other face of the same piece
+in the same chain, 0 if there is none), and `crackJunction` (the junction of cracks at its start, if the chain passes there more than once).
+These are copied to the segmented chains of the sizer.
+
+**Sizing.** The two faces of a crack lie on top of each other. For the proximity sizes they are not
+two curves close together, which would refine the grid down to nothing. In the sizer
+(`SetCrackMirrors`, `isAcrossCrack`) and in the paving sizes (`InterfaceCurveSizes`), a point and
+the point of the other face at the same place (its mirror, at the fraction $1-f$ of the other
+curve) are not counted. Neither are two points near the same junction of cracks, which are close in
+the network although far apart along the chain. The size that fits elements across the inside of
+the curve (`minNumberOfElementsInsideArea`) does not apply, since a crack has no inside. The two
+faces then get the same sizes, the smaller of each sample and its mirror, so that their nodes are at
+the same places. Where the faces of a piece are on two chains (a crack cutting the domain), the
+chains are paved one after the other. All of their curves are therefore sampled first with the same
+number of samples per curve, and the smallest sizes of each piece are gathered
+(`MatchCrackFaceSizes`); both chains are then paved with them.
+The total number of edges on a chain must be even (the fill needs an even number).
+When the count is rounded up to make it so, the edge
+is added on a piece of the outer boundary, so both faces keep the same number.
+
+**The band.** A chain of an interior crack encloses no area, so its orientation cannot come from the sign of its area.
+So, the walk has the mesh on its left.
+The elements across a crack are removed by the band like any others.
+When the cracks cut the domain into parts, `MarkExteriorElements` also
+removes the elements that the outer chain or an `isRegion` chain passes through, and those with
+nodes in two parts, so that no element bridges a crack.
+
+**The row.** Along a crack, the front doubles back on itself (`isCrack` in `PaveRow`):
+
+- At a tip, both neighbors of the node lie in the same direction (cosine above `CRACK_TIP_COSINE`,
+  0.999). The angle, 0° or 360°, would be decided by roundoff, so it is set to 360°, and the tip gets a fan of four (`paveFan4Angle`).
+- The nodes of the other face lie on the front itself, not ahead of the row,
+  so they do not limit its height.
+  A node limits the height of the row at another only if it is ahead of it,
+  at a cosine above `CRACK_AHEAD_COSINE` (0.1) to the row direction and
+  further ahead than `CRACK_FRONT_TOLERANCE` (1e-6) times the front spacing.
+  A node of the other face at the same place differs by roundoff only, in any direction.
+
+The paved row then has separate nodes on the two faces, at the same positions, and shares the node at each tip.
+Where cracks meet, each region between them gets its own node at the junction.
+
+**No fallback.** Projection cannot mesh a crack, so a crack is always paved, even with the developer switch `pavingEnabled` off.
+If paving fails, `GenerateQuadMeshFromGrid` returns
+`CRACK_PAVING_ERROR_CODE`, and the mesh is generated again with half the background grid size (as for any failure there).
+If that fails too, the program stops.
+
+**Smoothing.** At a crack tip the two sides of the corner are the same line. The rays for the fan
+(see [Topology cleanup and the first smoothing](#topology-cleanup-and-the-first-smoothing)) built
+from each side of the corner would coincide, so the ray from the second side
+is the mirror image of the one from the first in the bisector.
+
 ### 1. Sizes along the curve
 
 Each chain is sampled at equal steps of its parameter, 2,000 samples per curve, or fewer for
@@ -398,7 +476,8 @@ that node. In a thin part of the region, the row could run into the other side. 
 also limited to 0.45 times the distance to the nearest other node of the curve or of the band edge.
 A curve node behind the node being paved, on the other side of the curve, does not count, since the
 row grows away from it. Otherwise the thickness of a thin body, e.g. near the trailing edge of an
-airfoil, would pinch the row.
+airfoil, would pinch the row. Along a crack, the nodes of the other face do not count either (see
+[Cracks](#cracks)).
 How many elements a curve node gets depends on $\theta$, the angle on the side being paved:
 
 | Angle at the curve node | Elements at the node | Purpose |
@@ -476,7 +555,8 @@ can pull a node along the curve almost onto its neighbor and leave a sliver ther
   the quality of the fallback, not of paving. `ReportPavingFailures` warns about such a chain once
   the mesh is done, with the reason the default band failed (`PAVE_FAILED_*`, set at each exit of
   `PaveInterfaceWithBand`). It also warns about inverted elements, naming the chains they touch and
-  marking those that were not paved.
+  marking those that were not paved. A crack has no fallback (see [Cracks](#cracks)).
+- A crack cannot yet touch an inner or interface boundary, and cracks that meet at a sharp angle (below about 40°) tend to give elements with small angles.
 - Where the band of a chain cuts part of the mesh off from the rest, e.g. between a curve and the
   outer boundary, that part is [paved over](#2-the-band). It is meshed again at about the size of its
   own elements, but its shape can change.

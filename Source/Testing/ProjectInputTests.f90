@@ -144,6 +144,16 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
+      FUNCTION crackChainText( name, xStart, xEnd ) RESULT(text)
+         IMPLICIT NONE
+         CHARACTER(LEN=*)               :: name, xStart, xEnd
+         CHARACTER(LEN=LL), ALLOCATABLE :: text(:)
+         text = chainText(name, [CHARACTER(LEN=LL) :: "\begin{END_POINTS_LINE}", "name = " // name, &
+                                 "xStart = " // xStart, "xEnd = " // xEnd, "\end{END_POINTS_LINE}"])
+      END FUNCTION crackChainText
+!
+!////////////////////////////////////////////////////////////////////////
+!
       SUBROUTINE BuildProjectFromText( text, controlDict, project )
          IMPLICIT NONE
          CHARACTER(LEN=*)                  :: text(:)
@@ -318,6 +328,50 @@
                                        "continuity = 4", "tolerance = 1.0e-3",                     &
                                        circleText("smooth", "[0.0,0.0,0.0]", "1.0")])], none, none)], &
                  FATAL_ERROR_EXCEPTION, "Continuity = 4 of chain smooth must be from 0 to 3")
+!
+!        --------------------------------------------------------------
+!        Cracks must be open curves and must not enclose a region
+!        --------------------------------------------------------------
+!
+         CALL CheckProjectInput("Crack that closes on itself",                                       &
+                 [controlInputText([runParametersText("ISM"), backgroundGridText()]),               &
+                  modelText(none, none, [CHARACTER(LEN=LL) :: "\begin{CRACK_BOUNDARIES}",          &
+                            chainText("ring", circleText("ring", "[0.3,0.2,0.0]", "1.0")),          &
+                            "\end{CRACK_BOUNDARIES}"])],                                            &
+                 FATAL_ERROR_EXCEPTION, "closes on itself or is too short")
+         CALL CheckProjectInput("Cracks that enclose a region",                                      &
+                 [controlInputText([runParametersText("ISM"), backgroundGridText()]),               &
+                  modelText(none, none, [CHARACTER(LEN=LL) :: "\begin{CRACK_BOUNDARIES}",          &
+                            crackChainText("a", "[-1.1,-0.9,0.0]", "[1.2,-0.8,0.0]"),               &
+                            crackChainText("b", "[1.2,-0.8,0.0]" , "[0.1,1.3,0.0]"),                &
+                            crackChainText("c", "[0.1,1.3,0.0]"  , "[-1.1,-0.9,0.0]"),              &
+                            "\end{CRACK_BOUNDARIES}"])],                                            &
+                 FATAL_ERROR_EXCEPTION, "Cracks that form a closed loop are not supported")
+!
+!        ---------------------------------------------------------------
+!        The chains around the parts that a crack cuts the domain into
+!        mix pieces of the crack and of the outer boundary, so neither
+!        is optimized there
+!        ---------------------------------------------------------------
+!
+         CALL CheckProjectInput("Optimized crack that cuts the domain",                              &
+                 [controlInputText([runParametersText("ISM"), backgroundGridText()]),               &
+                  modelText(none, none, [CHARACTER(LEN=LL) :: "\begin{CRACK_BOUNDARIES}",          &
+                            chainText("cut", [CHARACTER(LEN=LL) :: "optimize = H1Norm",            &
+                                      "continuity = 1", "tolerance = 1.0e-3",                       &
+                                      "\begin{END_POINTS_LINE}", "name = cut",                     &
+                                      "xStart = [-4.5,0.1,0.0]", "xEnd = [4.5,-0.2,0.0]",           &
+                                      "\end{END_POINTS_LINE}"]),                                   &
+                            "\end{CRACK_BOUNDARIES}"])],                                            &
+                 WARNING_ERROR_EXCEPTION, "The crack cut reaches the outer boundary, so it is not optimized")
+         CALL CheckProjectInput("Optimized outer boundary cut by a crack",                           &
+                 [controlInputText([runParametersText("ISM"), backgroundGridText()]),               &
+                  [CHARACTER(LEN=LL) :: "\begin{MODEL}", "\begin{OUTER_BOUNDARY}",                &
+                   "optimize = H1Norm", "continuity = 1", "tolerance = 1.0e-3",                     &
+                   circleText("outer", "[0.0,0.0,0.0]", "4.0"), "\end{OUTER_BOUNDARY}",             &
+                   "\begin{CRACK_BOUNDARIES}", crackChainText("cut", "[-4.5,0.1,0.0]", "[4.5,-0.2,0.0]"), &
+                   "\end{CRACK_BOUNDARIES}", "\end{MODEL}"]],                                      &
+                 WARNING_ERROR_EXCEPTION, "A crack reaches the outer boundary, so the outer boundary is not optimized")
 
       END SUBROUTINE ProjectInputErrorTests
 !

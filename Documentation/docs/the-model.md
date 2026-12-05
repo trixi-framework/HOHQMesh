@@ -305,6 +305,37 @@ The elements in a band around each interface chain are removed and the band is [
 
 Interface boundaries, unlike interior boundaries, do not create holes in model domain or the mesh. _Interface boundaries that are contained (embedded) in other interface boundaries must be defined within the block in order from outer to inner to properly define the material names_. The ordering of interface boundaries that are not embedded in another is not important. (Additions to HOHQMesh to remove this restriction will require code to determine whether or not a given curve is embedded within another, and has not yet been implemented. HOHQMesh essentially uses a painters algorithm to specify the material names.) If interface curves are not being used to delineate material boundaries (i.e. for mesh alignment alone and not with the ISM-MM mesh file format), then the ordering is unimportant.
 
+Cracks (slits of zero width inside the mesh) are defined within the block
+
+	\begin{CRACK_BOUNDARIES}
+	...
+	\end{CRACK_BOUNDARIES}
+
+Within this block one defines as many curves or `CHAIN`s as there are cracks. Unlike an inner boundary, a crack is an open curve. A `CHAIN` of one or more curves that join end to end, or a single curve, from one tip of the crack to the other. For example,
+
+	\begin{CRACK_BOUNDARIES}
+		\begin{CHAIN}
+			name = crack
+			\begin{END_POINTS_LINE}
+				name   = face
+				xStart = [4.6, 1.45, 0.0]
+				xEnd   = [7.9, 4.9, 0.0]
+			\end{END_POINTS_LINE}
+		\end{CHAIN}
+	\end{CRACK_BOUNDARIES}
+
+The mesh is paved on both sides of the crack, with a fan of four elements around each tip (see `paveFan4Angle` in [Interface meshing](interface-meshing.md)). The two faces of the crack are separate boundaries: each curve `<name>` gives the boundary names `<name>_1` on its left side, going along the curve, and `<name>_2` on its right side. The nodes on the two faces are separate nodes at the same positions, except at the tips, where they are shared, so the duplicate node check reports the pairs on the faces.
+
+Cracks can meet. A crack may end on another crack (a T junction), two cracks may share an end, and two cracks may cross. An end that is closer to another crack than 1% of the length of the shortest crack is moved onto it, so an end does not have to lie exactly on the other curve. Where cracks meet, the mesh has a separate node for each of the regions between them. Cracks that together enclose a region (a closed loop) are **not supported**; a closed curve that splits the mesh is an `INTERFACE_BOUNDARY`. Junctions with very sharp angles between the cracks, below about 40 degrees, give elements with small angles.
+
+A crack can also start on the outer boundary (an edge crack) either on the `OUTER_BOUNDARY` curve or, without one, on the box of the `BACKGROUND_GRID` given by `x0`, `dx` and `N`. As with other cracks, an end that is within 1% of the length of the shortest crack of the boundary is moved onto it, and the part of a crack that lies outside the domain is dropped. Without an outer boundary curve, the box then becomes the outer boundary, with the boundary names `Bottom`, `Right`, `Top` and `Left`, and the background grid is extended by two cells on each side. A crack that runs from the outer boundary to the outer boundary cuts the domain into parts. Each part is meshed separately, and the nodes on the two faces of the crack are at the same positions. Where a crack meets the outer boundary at a sharp angle, the sizer refines the wedge as it does for any sharp corner. Below about 20 degrees this can need more subdivisions than allowed by default (see `-sLimit`), and below about 45 degrees the elements in the wedge have small angles. Where the geometry allows, let a crack meet the boundary at 45 degrees or more.
+
+A crack is **always** paved. If paving fails, it is tried again with half the background grid size, and if that also fails the program stops with an error. A crack must be longer than a background grid cell and should be at least two cells away from the curves it does not touch. A crack **cannot** yet touch an inner or interface boundary.
+
+A crack `CHAIN` can be [optimized](error-controlled-adaptive-meshing.md) with the `optimize`, `continuity` and `tolerance` keys, like an inner boundary, as long as it **does not** reach the outer boundary. A crack that reaches the outer boundary is not optimized, and neither is the outer boundary it reaches, since the domain is then meshed in parts whose boundaries mix pieces of both. A warning is given if either asks for optimization.
+
+The boundary errors are reported by curve, as for the other boundaries. A crack is listed by its `CHAIN` name, with the errors on both of its faces, and the outer boundary with the errors over all of the parts. The sides of the box of the background grid are not listed.
+
 Bottom topography, if any, is defined in the `MODEL` inside a `TOPOGRAPHY` block, for either 2D (for sizing purposes) or 3D (to vary the bottom elevation) meshes,
 
 	\begin{TOPOGRAPHY}

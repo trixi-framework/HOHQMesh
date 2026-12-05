@@ -50,22 +50,25 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE CheckMeshForDuplicateNodes( mesh )
+      SUBROUTINE CheckMeshForDuplicateNodes( mesh, isCrackChain )
       IMPLICIT NONE
       TYPE (SMMesh)  :: mesh
+      LOGICAL        :: isCrackChain(:) ! By chain id: the chain goes along cracks
 !
 !     ---------------------------------------------------------------
 !     This routine is intended for debugging purposes ONLY. It checks
 !     the integrity of the mesh by looking for two nodes closer
 !     than 1e-10 in each coordinate. The nodes are sorted by x
 !     so that each node is only compared with the nodes that
-!     follow it within that distance in x.
+!     follow it within that distance in x. Two nodes that are both
+!     on cracks are not reported, since the two faces of a crack
+!     have nodes at the same places.
 !     ---------------------------------------------------------------
 !
       TYPE (SMNode)  , POINTER                     :: node => NULL()
       CLASS(FTObject), POINTER                     :: obj  => NULL()
       REAL(KIND=RP)  , DIMENSION(:,:), ALLOCATABLE :: xNodes
-      INTEGER        , DIMENSION(:)  , ALLOCATABLE :: ids, levels, order
+      INTEGER        , DIMENSION(:)  , ALLOCATABLE :: ids, levels, order, chainIDs
       REAL(KIND=RP)  , DIMENSION(3)                :: d
       INTEGER                                      :: numNodes, a, b, i, j
       LOGICAL                                      :: duplicateWasFound
@@ -77,7 +80,7 @@
 !     ---------------------------------
 !
       numNodes = mesh % nodes % COUNT()
-      ALLOCATE( xNodes(3,numNodes), ids(numNodes), levels(numNodes), order(numNodes) )
+      ALLOCATE( xNodes(3,numNodes), ids(numNodes), levels(numNodes), order(numNodes), chainIDs(numNodes) )
       numNodes = 0
       CALL mesh % nodesIterator % setToStart()
       DO WHILE( .NOT.mesh % nodesIterator % isAtEnd())
@@ -87,6 +90,7 @@
          xNodes(:,numNodes) = node % x
          ids(numNodes)      = node % id
          levels(numNodes)   = node % level
+         chainIDs(numNodes) = node % bCurveChainID
          CALL mesh % nodesIterator % moveToNext()
       END DO
 !
@@ -105,6 +109,7 @@
             IF( xNodes(1,j) - xNodes(1,i) >= 1.0E-10_RP )     EXIT
             d = ABS(xNodes(:,j) - xNodes(:,i))
             IF( MAXVAL(d) < 1.0E-10_RP )     THEN
+               IF ( isOnCrack(chainIDs(i), isCrackChain) .AND. isOnCrack(chainIDs(j), isCrackChain) )     CYCLE
                IF(printMessage) PRINT *, "Duplicate Node at ",xNodes(:,j), " with ids", ids(i), ids(j), &
                                          " and level ", levels(j)
                duplicateWasFound = .TRUE.
@@ -121,9 +126,28 @@
 !     Release local memory
 !     --------------------
 !
-      DEALLOCATE( xNodes, ids, levels, order )
+      DEALLOCATE( xNodes, ids, levels, order, chainIDs )
 
       END SUBROUTINE CheckMeshForDuplicateNodes
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      LOGICAL FUNCTION isOnCrack( chainID, isCrackChain )
+!
+!     ------------------------------------------------------------
+!     Whether a node with this bCurveChainID is on a crack. Nodes
+!     inside the domain or on the box have no chain in the array.
+!     ------------------------------------------------------------
+!
+      IMPLICIT NONE
+      INTEGER :: chainID
+      LOGICAL :: isCrackChain(:)
+
+      isOnCrack = .FALSE.
+      IF ( chainID < 1 .OR. chainID > SIZE(isCrackChain) )     RETURN
+      isOnCrack = isCrackChain(chainID)
+
+      END FUNCTION isOnCrack
 !
 !////////////////////////////////////////////////////////////////////////
 !

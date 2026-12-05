@@ -79,8 +79,10 @@
 !        Outer boundary
 !        --------------
 !
+         numberOfMeshRegions = 1
          IF( ASSOCIATED( sizer % outerBoundary ) )     THEN
-            outerBoundaryCurve => allocateAndInitSegmentedCurveFromSegmentedChain(sizer % outerBoundary)
+            outerBoundaryCurve   => allocateAndInitSegmentedCurveFromSegmentedChain(sizer % outerBoundary)
+            outerBoundaryIsCrack =  sizer % outerBoundary % isCrack
          END IF
 !
 !        ----------------------------
@@ -90,6 +92,8 @@
          IF( ASSOCIATED(sizer % innerBoundariesList) )     THEN
             N = sizer % noOfInnerBoundaries
             ALLOCATE( interiorCurves(N) )
+            IF ( ALLOCATED(interiorCurveIsRegion) )     DEALLOCATE(interiorCurveIsRegion)
+            ALLOCATE( interiorCurveIsRegion(N) )
 
             ALLOCATE(iterator)
             CALL iterator % initwithFTLinkedListClass( sizer % innerBoundariesList)
@@ -100,6 +104,8 @@
                obj => iterator % object()
                CALL castToChainedSegmentedCurve(obj,chain)
                interiorCurves(k) % curveArray => allocateAndInitSegmentedCurveFromSegmentedChain(chain)
+               interiorCurveIsRegion(k)       =  chain % isRegion
+               IF ( chain % isRegion )     numberOfMeshRegions = numberOfMeshRegions + 1
                CALL iterator % moveToNext()
             END DO
             CALL releaseFTLinkedListIterator(iterator)
@@ -147,6 +153,7 @@
                CALL release(obj)
             END DO
             DEALLOCATE( interiorCurves )
+            IF ( ALLOCATED(interiorCurveIsRegion) )     DEALLOCATE(interiorCurveIsRegion)
          END IF
 
          IF( ASSOCIATED(interfaceCurves) )     THEN
@@ -2153,7 +2160,9 @@
 !     The inner boundary curves must lie inside the outer boundary
 !     curve, and outside of each other. Throw a fatal exception for
 !     the first pair of curves that cross, or where one curve lies
-!     inside of the other.
+!     inside of the other. The chains around parts of the domain cut
+!     off by cracks share their crack faces with the others, and are
+!     made that way.
 !     ---------------------------------------------------------------
 !
          IMPLICIT NONE
@@ -2171,6 +2180,7 @@
          INTEGER                               :: k, j
          CLASS(SegmentedCurveArray) , POINTER  :: curveArrayA, curveArrayB
          CHARACTER(LEN=STRING_CONSTANT_LENGTH) :: msg
+         LOGICAL                               :: isInPart
 
          CALL generateTemporaryBoundaryArrays( sizer )
 !
@@ -2184,12 +2194,27 @@
 
                DO k = 1, SIZE(interiorCurves)
                   curveArrayB => interiorCurves(k) % curveArray
+                  IF ( interiorCurveIsRegion(k) )     CYCLE ! Part of the domain cut off by cracks
 
                   msg = ""
                   IF ( TwoCurvesIntersect(outerBoundaryCurve, curveArrayB) )     THEN
                      WRITE(msg,'(A,I0,A)') "Interior curve ", k, " overlaps with exterior curve"
                   ELSE IF ( .NOT.curveIsInside(curveArrayB, outerBoundaryCurve) )     THEN
-                     WRITE(msg,'(A,I0,A)') "Interior curve ", k, " is outside of the exterior curve"
+!
+!                    Or inside one of the other parts of the domain cut off by cracks
+!
+                     isInPart = .FALSE.
+                     DO j = 1, SIZE(interiorCurves)
+                        IF ( .NOT.interiorCurveIsRegion(j) )     CYCLE
+                        IF ( TwoCurvesIntersect(interiorCurves(j) % curveArray, curveArrayB) )     THEN
+                           WRITE(msg,'(A,I0,A)') "Interior curve ", k, " overlaps with exterior curve"
+                           EXIT
+                        END IF
+                        IF ( curveIsInside(curveArrayB, interiorCurves(j) % curveArray) )     isInPart = .TRUE.
+                     END DO
+                     IF ( .NOT.isInPart .AND. LEN_TRIM(msg) == 0 )     THEN
+                        WRITE(msg,'(A,I0,A)') "Interior curve ", k, " is outside of the exterior curve"
+                     END IF
                   END IF
 
                   IF ( LEN_TRIM(msg) > 0 )     THEN
@@ -2213,10 +2238,12 @@
          IF( ASSOCIATED( interiorCurves ) )    THEN
             DO k = 1, SIZE(interiorCurves)
                curveArrayA => interiorCurves(k) % curveArray
+               IF ( interiorCurveIsRegion(k) )     CYCLE
 
                DO j = k+1, SIZE(interiorCurves)
 
                   curveArrayB => interiorCurves(j) % curveArray
+                  IF ( interiorCurveIsRegion(j) )     CYCLE
 
                   msg = ""
                   IF ( TwoCurvesIntersect(curveArrayA, curveArrayB) )     THEN

@@ -211,6 +211,38 @@
 %      Add as many chains as inner boundaries
 %
     \end{INTERFACE_BOUNDARIES}
+%
+%   *** CRACK BOUNDARY DESCRIPTIONS ***
+%
+   \begin{CRACK_BOUNDARIES}
+%
+%    Cracks are always paved.
+%    They are open curves that can intersect
+%    other cracks or the OUTER_BOUNDARY.
+%
+       \begin{CHAIN}
+          name =
+%
+%	  Add curves as in outer boundary
+%
+       \end{CHAIN}
+
+%      Boundary optimized curve possible
+%      provided the crack does not intersect any
+%      other curve.
+%
+       \begin{CHAIN}
+          name =
+          optimize =
+          tolerance =
+          continuity =
+          connect =
+%
+%	  Add curves as in outer boundary
+%
+       \end{CHAIN}
+
+   \end{CRACK_BOUNDARIES}
 
 %
 %    *** For 3D sweeping ***

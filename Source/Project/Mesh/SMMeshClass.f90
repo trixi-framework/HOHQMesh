@@ -109,6 +109,14 @@
       END TYPE CurveArrayPtr
 
       CLASS(SegmentedCurveArray)       , POINTER :: outerBoundaryCurve => NULL()
+      LOGICAL                                    :: outerBoundaryIsCrack = .FALSE. ! It goes into cracks (CRACK_BOUNDARIES)
+!
+!     Cracks that cut the domain into parts: the outer boundary chain goes
+!     around one, and an inner chain with interiorCurveIsRegion around each
+!     of the others, with the mesh inside it
+!
+      LOGICAL                   , ALLOCATABLE :: interiorCurveIsRegion(:)
+      INTEGER                                 :: numberOfMeshRegions = 1
       TYPE(CurveArrayPtr), DIMENSION(:), POINTER :: interiorCurves => NULL()
       TYPE(CurveArrayPtr), DIMENSION(:), POINTER :: interfaceCurves => NULL()
 !
@@ -151,6 +159,7 @@
          self % nodeID    = 0
          self % edgeID    = 0
 
+         outerBoundaryIsCrack = .FALSE.
          outerBoundaryCurve => NULL()
          interiorCurves     => NULL()
          interfaceCurves    => NULL()
