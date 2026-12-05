@@ -9,8 +9,8 @@ HOHQMesh has three types of boundary curves, each defined as a closed chain of c
 
 - **Outer boundary**: all elements outside of this curve are removed.
 - **Inner boundaries**: all elements inside any of these curves are removed, which creates holes.
-- **Interface boundaries**: no elements are removed. Instead, the mesh is made to conform to the curve,
-  so that element edges lie along it, and both sides of the curve are meshed. Interfaces are
+- **Interface boundaries**: neither side is cut out of the mesh. Instead, the mesh is made to conform to
+  the curve, so that element edges lie along it, and both sides of the curve are meshed. Interfaces are
   used to separate materials (see the [ISM-MM format](TheISMMeshFileFormats.md#BaseMaterialDefinition)),
   that are labeled with a material name.
   Such meshes are suitable for spectral element approximations of problems like wave
@@ -97,12 +97,14 @@ The fallbacks differ for the two kinds of curves:
 These steps run for every chain before paving (steps 1 to 5 above). For the outer and inner
 boundaries, they are the long-standing cookie cutter steps: the elements outside of the domain or too
 close to a boundary are removed (`MarkExteriorElements`, see [How HOHQMesh Works](how-hohqmesh-works.md)),
-which leaves a ragged boundary of element edges. An interface removes no elements, so its path has to
-be chosen, as described here.
+which leaves a ragged boundary of element edges. An interface keeps the elements on both sides, so
+there is no ragged edge and its path has to be chosen, as described here.
 
 ### Sizing
 
-The sizer refines the background grid so that there are sufficient elements between curves that face
+Along every curve, the sizer refines the background grid by the radius of curvature of the curve, the
+[error-controlled sizes](error-controlled-adaptive-meshing.md) of boundary optimization, and the
+refinement regions. It also refines it so that there are sufficient elements between curves that face
 each other and across thin parts of an interface curve. As an interface is meshed on both sides, the
 distance from an interface curve to itself counts interior as well as across its exterior, depending
 on the concavity of the curve (`Sizer.f90`).
@@ -234,9 +236,10 @@ The rest of the domain keeps the elements of the
 background grid and applies the algorithm of Schneiders that uses templates.
 Compared with the fallbacks, projection and moving grid nodes onto the curve, paving offers three advantages:
 
-- The element size along the curve comes from its geometry, i.e. curvature,
-  its length between joints, and its distance to itself and to other curves, rather than from the
-  background grid.
+- The element size along the curve is computed from its geometry at each point, i.e. curvature,
+  its length between joints, and its distance to itself and to other curves. The fallbacks use the
+  nodes of the background grid instead, whose cells are refined toward the curve by similar criteria
+  but only in steps of two, and whose nodes fall wherever the grid meets the curve.
 - Every joint of the chain gets a node, so the corners of the interface are kept sharp.
 - The first row of elements on each side of an interface is aligned with the respective curve
   from the start, so no elements need to be split.
@@ -502,8 +505,9 @@ For an outer or inner boundary that is not paved, `GenerateBoundaryElements`
 curve. Each ragged edge gets a new node on the curve, at the location found for its nodes in
 [step 4](#moving-the-nodes-onto-the-curve), and the edge and its image on the curve span a new
 element. At a joint of the chain, a template for the joint type (see the table in
-[Assumptions](#assumptions)) makes the elements at the corner instead. The size and spacing of the
-elements along the curve therefore come from the background grid.
+[Assumptions](#assumptions)) makes the elements at the corner instead. The spacing of the
+elements along the curve is therefore that of the background grid at the curve, which the sizer
+refined toward it (see [Sizing](#sizing)).
 
 ## Fallback for interfaces: moving grid nodes onto the curve
 

@@ -9,8 +9,8 @@ There are three kinds of curves (see [The Model](the-model.md)):
 
 - the **outer boundary**: the elements outside of it are removed,
 - the **inner boundaries**: the elements inside of them are removed, which makes holes,
-- the **interface boundaries**: no elements are removed. Both sides are meshed, and element edges
-  lie along the curve. Interfaces separate materials in the
+- the **interface boundaries**: neither side is cut out of the mesh. Both sides are meshed, and element
+  edges lie along the curve. Interfaces separate materials in the
   [ISM-MM format](TheISMMeshFileFormats.md#BaseMaterialDefinition), or simply align the mesh with a curve.
 
 ## At a glance
@@ -47,8 +47,9 @@ the band is meshed again from the curve into the domain ("paving"):
    element, and a reflex (concave) corner gets a fan of three or four elements.
 3. The gap between this row and the remaining background elements is filled with quadrilaterals.
 
-The result is a row of well-shaped elements along the boundary, whose size comes from the geometry
-of the curve rather than from the background grid. It is then smoothed with the rest of the mesh.
+The result is a row of well-shaped elements along the boundary, whose spacing is computed from the
+geometry of the curve at each point rather than taken from the cells of the background grid. It is
+then smoothed with the rest of the mesh.
 
 Paving puts at least four elements across the smaller extent of every curve. Around a small or thin
 body, e.g. an airfoil in a coarse far field, the background grid is refined toward the curve to
@@ -61,8 +62,11 @@ finer mesh elsewhere, e.g. in the wake of an airfoil, use
 If paving fails for an outer or inner boundary, the alternative "cookie cutter"
 approach is used: the background elements outside of the domain or too close to the boundary are
 removed, and the ragged edges that are left are projected onto the curve to make a new layer of
-boundary elements. This works well when the background grid resolves the curve, but the size and
-spacing of the boundary elements then come from the background grid, not from the curve.
+boundary elements. The nodes on the curve then come from the background grid. Its cells are refined
+toward the curve, e.g. by the curvature, the distance to other curves, the
+[error-controlled sizes](error-controlled-adaptive-meshing.md) and refinement regions, but their sizes
+change in steps of two, and the nodes fall wherever the grid meets the curve, so the spacing along
+the curve is less even than with paving.
 
 ## Interfaces
 
@@ -81,8 +85,8 @@ Interfaces are paved after the outer and inner boundaries, so their bands keep c
 If paving fails for an interface chain, no new elements are paved. Instead, a
 closed path of existing edges of the background grid near the curve is chosen, its nodes are moved
 onto the curve, and the elements next to the curve are split with templates so that they have
-reasonable shapes on both sides. The spacing along the curve then comes from the background grid,
-which must be fine enough to resolve the curve. Acute corners are not handled
+reasonable shapes on both sides. As with projection, the nodes on the curve are nodes of the
+background grid, which is refined toward the curve but in steps of two. Acute corners are not handled
 well and the elements near them can be poorly shaped or even folded without being flagged in the
 statistics, so check such meshes visually.
 
@@ -93,7 +97,7 @@ statistics, so check such meshes visually.
 | Fallback | projection ("cookie cutter") | moving grid nodes onto the curve |
 | Elements on | one side | both sides |
 | What happens | background elements are removed, the ragged edge is projected onto the curve | a path of grid edges is moved onto the curve, and the elements next to it are split with templates |
-| Spacing along the curve | from the background grid | from the background grid |
+| Nodes on the curve | from the background grid, refined toward the curve | from the background grid, refined toward the curve |
 
 ## Tips
 
