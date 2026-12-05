@@ -1,12 +1,7 @@
-# Interface Boundary Meshing
+# Boundary Paving and Interface Algorithms
 
-The goal of a mesh with `INTERFACE_BOUNDARIES` is to create an all quadrilateral, conforming
-mesh that provides high-order boundary information of internal (possibly embedded) curves.
-The corresponding mesh format [ISM-MM](TheISMMeshFileFormats.md#BaseMaterialDefinition) then
-labels elements with a material name.
-Such meshes are suitable for spectral element approximations of problems like wave
-scattering and heat transfer, where aligning material discontinuities with curved element
-boundaries preserves high-order accuracy.
+This page describes, for developers, how the elements along the outer, inner and interface boundary
+curves are made. For what users see of it (the fallbacks and their warnings), see [Boundary Meshing](boundary-meshing.md).
 
 ## Overview
 
@@ -14,33 +9,50 @@ HOHQMesh has three types of boundary curves, each defined as a closed chain of c
 
 - **Outer boundary**: all elements outside of this curve are removed.
 - **Inner boundaries**: all elements inside any of these curves are removed, which creates holes.
-- **Interface boundaries**: no elements are removed. Instead, the mesh is made to conform to the curve,
-  so that element edges lie along it, and both sides of the curve are meshed. Interfaces are
+- **Interface boundaries**: neither side is cut out of the mesh. Instead, the mesh is made to conform to
+  the curve, so that element edges lie along it, and both sides of the curve are meshed. Interfaces are
   used to separate materials (see the [ISM-MM format](TheISMMeshFileFormats.md#BaseMaterialDefinition)),
-  but they can also be used only to align the mesh with a curve.
+  that are labeled with a material name.
+  Such meshes are suitable for spectral element approximations of problems like wave
+  scattering and heat transfer, where aligning material discontinuities with curved element
+  boundaries preserves high-order accuracy.
 
-Outer and inner boundaries are meshed with a "cookie cutter" approach. After elements of the background grid
-are created, those that are outside of the domain or too close to a boundary are removed, and the ragged boundary
-edges that are left are projected onto the curve to create a new layer of boundary elements.
+### The steps
 
-Generally, this cookie cutter strategy does not work for an interface boundary, because both
-sides must share the boundary nodes for the mesh to stay conforming.
-HOHQMesh has two strategies for an interface:
+The elements along the curves are made in `GenerateQuadMeshFromGrid` (`MeshGeneratorMethods.f90`),
+after the background grid has been turned into elements:
 
-1. **[Paving](#interface-paving)** (default): a band of elements with the size of the `BACKGROUND_GRID` around the curve are removed. This band is then meshed again from the curve outward. The nodes on the curve are placed by the geometry of the curve, and both sides share them.
-2. **[Moving grid nodes onto the curve](#fallback-moving-grid-nodes-onto-the-curve)** (fallback): a closed
-   path of existing edges of the background grid near the curve is chosen, and the nodes along that path are
-   moved **onto** the interface curve. The elements next to the curve are then split with templates so that
-   they have reasonable shapes on both sides.
+| Step | What is done | Main routines | See |
+|------|--------------|---------------|-----|
+| 1 | Size the background grid, also for both sides of each interface | `Sizer.f90` | [Sizing](#sizing) |
+| 2 | Remove the elements outside of the domain or too close to an outer or inner boundary, and mark the elements along each interface | `MarkExteriorElements`, `MarkInterfaceElements` | [Marking](#marking-interface-elements) |
+| 3 | Collect the ragged boundary edges of the outer and inner boundaries, and choose a path of edges along each interface | `CollectBoundaryEdges`, `CollectInterfaceEdgesFromElementSides` | [Interface path](#choosing-the-interface-path) |
+| 4 | Find the locations of the path nodes on the curves, and move the interface nodes there | `LocateEdgeImagesOnBoundaries`, `MoveInterfaceNodesToBoundary` | [Moving the nodes](#moving-the-nodes-onto-the-curve) |
+| 5 | Pin a node to each joint of every chain | `FlagEndNodes`, `SpreadCollapsedBoundaryLocations` | [Joints](#joints-pinning-nodes-and-deciding-ties) |
+| 6 | Pave the outer and inner boundaries from one side, then the interfaces on both sides | `PaveInterface` | [Paving](#paving) |
+| 7 | Outer and inner boundaries that are not paved: project onto the curve | `GenerateBoundaryElements` | [Projection](#fallback-for-outer-and-inner-boundaries-projection) |
+| 8 | Interfaces that are not paved: keep the path on the curve, split the elements next to it later | `MoveInterfaceNodesToImages`, `SplitInterfaceElements` | [Interface fallback](#fallback-for-interfaces-moving-grid-nodes-onto-the-curve) |
+| 9 | Clean up and smooth the whole mesh, untangle, assign the materials | `PerformTopologyCleanup`, `UntangleInvertedElements`, `SetMaterialProperties` | [Cleanup](#cleanup-smoothing-and-materials) |
 
-Each interface chain is paved if possible. If paving fails for a chain, or if paving is switched off
-with `paving = OFF` at the top of the [`INTERFACE_BOUNDARIES`](the-model.md) block, that chain is meshed
-with the fallback strategy. So a mesh can contain paved and fallback interfaces.
-Both strategies start from the same steps: the sizing, the
-marking of the elements near the curve, the choice of the interface path and the pinning of nodes to the
-joints of the chain (steps 1 to 5 of the [fallback](#fallback-moving-grid-nodes-onto-the-curve)).
-Paving takes over at the end of step 5, in place of the final move of the nodes to their placement on the curve (`MoveInterfaceNodesToImages`) together with templates.
-The elements around the path are then replaced, and only the nodes pinned to the joints are kept.
+Steps 1 to 5 [prepare](#preparing-the-curves) every chain, paved or not. Paving (step 6) then
+removes a band of elements along the chain and meshes it again from the curve, keeping only the nodes
+pinned to the joints. A chain for which paving fails keeps
+the result of the preparation and goes on with its fallback. So a mesh can contain paved and
+fallback curves.
+
+### The two fallbacks
+
+The fallbacks differ for the two kinds of curves:
+
+- **Outer and inner boundaries: [projection](#fallback-for-outer-and-inner-boundaries-projection)**
+  ("cookie cutter"). The elements outside of the domain or too close to the boundary have been
+  removed, and the ragged boundary edges that are left are projected onto the curve to create a new
+  layer of boundary elements.
+- **Interfaces: [moving grid nodes onto the curve](#fallback-for-interfaces-moving-grid-nodes-onto-the-curve)**.
+  Projection does not work for an interface, because both sides must share the nodes on the curve
+  for the mesh to stay conforming. Instead, the closed path of existing edges of the background grid
+  chosen in step 3 stays on the curve, and the elements next to it are split with templates so that
+  they have reasonable shapes on both sides.
 
 ## Assumptions
 
@@ -48,11 +60,13 @@ The elements around the path are then replaced, and only the nodes pinned to the
   boundary or interface curve. As for other boundaries, crossings are only roughly checked
   (see [Assumptions and Algorithms](assumptions-and-algorithms.md)).
 - The background grid (possibly together with targeted `REFINEMENT_REGIONS`) is fine enough to resolve the curve.
-  For example, small features, like a thin tip or a narrow gap between two curves, must span a few elements. The sizer uses the distance across the inside and the outside of an interface to make sure of this.
+  For example, small features, like a thin tip or a narrow gap between two curves, must span a few elements.
+  The sizer uses the distance across the inside and the outside of an interface to make sure of this.
   A curve segment that is smaller than the local element size cannot be resolved, which can lead to poor meshes or failure.
-  For the template (fallback) methodology this is especially important along the outer and inner boundaries, which are not paved.
-  Paving sizes the elements along an interface from the curve itself and its local behavior (see below).
-- With the fallback strategy, acute corners of an interface (below about 75°, i.e. a reflex angle above about 285° on the other side)
+  For the template (fallback) methodology this is especially important.
+  Paving sizes the elements along an interface from the curve itself and its local behavior (see [Paving](#paving)).
+- With the [interface fallback](#fallback-for-interfaces-moving-grid-nodes-onto-the-curve), acute corners of an interface
+  (below about 75°, i.e. a reflex angle above about 285° on the other side)
   are not handled well. The elements near the tip or such corners in the domain can be poorly shaped or folded, and folds there are not
   always caught by the Jacobian and area checks in the statistics, so check such meshes visually.
 - Interfaces that are embedded in other interfaces are defined after the interfaces that contain
@@ -78,24 +92,162 @@ The elements around the path are then replaced, and only the nodes pinned to the
   joint, but a sharp bend inside a single curve (e.g. a spline through a corner) is only treated as
   strong curvature, which gives small elements there, not as a corner.
 
-## Interface paving
+## Preparing the curves
+
+These steps run for every chain before paving (steps 1 to 5 above). For the outer and inner
+boundaries, they are the long-standing cookie cutter steps: the elements outside of the domain or too
+close to a boundary are removed (`MarkExteriorElements`, see [How HOHQMesh Works](how-hohqmesh-works.md)),
+which leaves a ragged boundary of element edges. An interface keeps the elements on both sides, so
+there is no ragged edge and its path has to be chosen, as described here.
+
+### Sizing
+
+Along every curve, the sizer refines the background grid by the radius of curvature of the curve, the
+[error-controlled sizes](error-controlled-adaptive-meshing.md) of boundary optimization, and the
+refinement regions. It also refines it so that there are sufficient elements between curves that face
+each other and across thin parts of an interface curve. As an interface is meshed on both sides, the
+distance from an interface curve to itself counts interior as well as across its exterior, depending
+on the concavity of the curve (`Sizer.f90`).
+The distances are found by searches over the points of the segmented curves, which
+are copied into plain arrays and filtered with bounding boxes to keep large models (with many curve
+segments or with many points) computationally efficient.
+
+### Marking interface elements
+
+`MarkInterfaceElements` (`MeshGeneratorMethods.f90`) loops over the interface curves and the
+elements of the background grid mesh. The four corners of each element are classified with the
+winding number of the segmented curve, as `INSIDE` ($|w| > 0.6$) or `OUTSIDE` ($w = 0$). An element
+with corners on both sides straddles the curve. An element whose corners are all on one side is
+still marked if a point of the curve, or a point interpolated along a curve segment, lies inside
+the element. The nodes of a marked element get the chain ID of the curve (`bCurveChainID`).
+
+### Choosing the interface path
+
+The edges that will be moved onto the interface curve are chosen in
+`CollectInterfaceEdgesFromElementSides` (`MeshBoundaryMethods.f90`). The idea is to classify
+whole elements, not nodes, as inside or outside of the curve. The interface path is then the set
+of edges between an inside and an outside element:
+
+1. Each element is classified by its centroid. If the centroid is within a quarter of the
+   element size of the curve, the fraction of the element's area inside the curve decides
+   (inside if more than one half, `elementInsideFraction`).
+
+2. Only the largest connected inside region and the largest connected outside region are kept.
+   All other regions are switched to the other side (`MergeDisconnectedRegions`), so that a single
+   loop separates them.
+
+3. An element with three or more interface edges is a one element wide bump or notch. For
+   example, the "bump" inside element `B` below has outside neighbors on three of its sides, where the
+   interface edges are marked by `‖` and `=`:
+
+    ```text
+       outside   outside   outside
+      +--------+=========+--------+
+      | outside‖    B    ‖ outside|
+      +========+---------+========+
+       inside    inside    inside
+    ```
+
+    The interface path would wrap around `B` along three of its edges, which touch all four of its
+    nodes. All four nodes would then be moved onto a short, nearly straight piece of the curve,
+    which flattens `B` into a sliver or folds it. Switching `B` to the other side straightens the
+    path, so that only one of its edges lies on the interface:
+
+    ```text
+      +--------+---------+--------+
+      | outside|    B    | outside|
+      +========+=========+========+
+       inside    inside    inside
+    ```
+
+    Now only two nodes of the "bump" element `B` are moved onto the curve and it keeps a regular quadrilateral
+    shape. The interface curve passes close to `B`, so the cost is only that those two nodes move a
+    little farther to reach it. A notch, i.e. an outside element that reaches one element deep
+    into an inside region, is treated similarly.
+
+4. An element whose two interface edges meet at a node would have three nodes on the curve:
+   the shared node and the two nodes at the other ends of the edges. If the curve between the two end nodes has a
+   corner that points toward the element, as at a reflex corner, the element would wrap around that corner
+   and fold once its nodes are moved onto the curve. It is
+   switched (once) so that the path runs through its fourth node, which then takes the corner
+   (`flipCornerWrappingElements`, `FindCornerTowardPoint`). The switch is skipped if a
+   neighboring node already takes the corner.
+
+5. A node with more than two interface edges is a "pinch". The least certain element touching
+   it, i.e. the one with an inside fraction closest to one half, is switched. One pinch is
+   removed at a time.
+
+Steps 2 to 5 are repeated until no pinch elements remain, at most 100 times. If pinches remain, a
+warning is posted. Finally, `PruneInterfaceEdges` removes dangling
+edges and chords that are left at thin features, so that every node of the path has exactly two
+interface edges. The nodes of the path are marked `INSIDE`, which here means "on the interface",
+and their edges get the type `ON_INTERFACE`.
+
+### Moving the nodes onto the curve
+
+Unlike for outer and inner boundaries, no boundary elements are generated for an interface.
+The nodes of the path are associated with the nearest location on the interface curve
+(`LocateEdgeImagesOnBoundaries`, `AssociateBoundaryEdgesToCurve`) and moved there
+(`MoveInterfaceNodesToBoundary`). The nearest location on an interface curve is found by sampling the
+curve parameter in a window around the previous guess before refining with `fmin`
+(`ParametrizationAtPointNear`). This avoids finding a point on the wrong side of a thin
+region of the domain, where the distance has more than one local minimum.
+
+### Joints: pinning nodes and deciding ties
+
+After the nodes are on the interface curve, each joint of the chain gets one node pinned to it in `FlagEndNodes` (`MeshGeneratorMethods.f90`).
+This is what keeps corners of the interface sharp.
+
+- **Interior joints** ($t = k/n$, $k = 1,\dots,n-1$): the node whose chain parameter
+  `gWhereOnBoundary` is closest to $k/n$ is pinned. The comparison is a strict over the nodes
+  in the order of the boundary path, so if two nodes are equally close, the first one in the
+  path wins. The distance is measured in the chain parameter, not in arc length.
+- **The start/end joint** ($t = 0 \equiv 1$): the node with the smallest parameter $t_0$ and the
+  node with the largest parameter $t_1$ are compared. If $t_0 < 1 - t_1$ the first one is
+  pinned to $t = 0$, otherwise (including a tie) the second one is pinned to $t = 1$.
+- **Row reversals**: all nodes within the minimization tolerance of the reversal point are
+  pinned to it, since more than one node can be closest to it.
+
+A pinned node gets `whereOnBoundary = 0` (or `1`) on its curve and the joint classification as its
+node type. There is no check that the same node is the closest node to two joints. If a curve of
+the chain is shorter than the local element size, the later joint takes the node.
+
+After this, the nodes in between are spread out (`SpreadCollapsedBoundaryLocations`). A node that is not
+pinned is moved to the parametric midpoint of its neighbors provided its location is not ahead of its
+neighbor along the curve, or if the distance to a neighbor on the curve is less than `0.4` times the
+length of the original grid edge. For an interface that is not paved, `MoveInterfaceNodesToImages`
+then puts the nodes at their new locations (see the
+[interface fallback](#fallback-for-interfaces-moving-grid-nodes-onto-the-curve)). Paving keeps only
+the pinned nodes.
+
+Later, whenever the nodes are put back on the curve (`FindCurveLocationsforNodes`), a node that
+is not pinned and runs into the end of its curve stays where it was instead of collapsing onto the
+pinned node at the joint. Pinned nodes are kept fixed during smoothing (`SetNodeActiveStatus`).
+All other interface nodes slide along the curve where the smoother removes the normal component of
+their acceleration. This matches the strategy used for nodes on a physical boundary.
+
+## Paving
 
 Paving, or advancing front meshing, is an approach where the
 elements are built from the boundary geometry, one row at a time.
-In HOHQMesh it is used locally, only along interface curves,
-in a band around each interface.
+In HOHQMesh it is used locally, in a band along each curve: on one side of an outer or inner
+boundary, and on both sides of an interface.
 The rest of the domain keeps the elements of the
 background grid and applies the algorithm of Schneiders that uses templates.
-Compared with moving grid nodes onto the curve and applying templates, paving offers three advantages:
+Compared with the fallbacks, projection and moving grid nodes onto the curve, paving offers three advantages:
 
-- The element size along the curve comes from its geometry, i.e. curvature,
-  its length between joints, and its distance to itself and to other curves, rather than from the
-  background grid.
+- The element size along the curve is computed from its geometry at each point, i.e. curvature,
+  its length between joints, and its distance to itself and to other curves. The fallbacks use the
+  nodes of the background grid instead, whose cells are refined toward the curve by similar criteria
+  but only in steps of two, and whose nodes fall wherever the grid meets the curve.
 - Every joint of the chain gets a node, so the corners of the interface are kept sharp.
 - The first row of elements on each side of an interface is aligned with the respective curve
   from the start, so no elements need to be split.
 
-The routines are in `MeshGeneratorMethods.f90`. The main steps for one interface chain are:
+The routines are in `MeshGeneratorMethods.f90`. The steps are described below for an interface,
+which is paved on both sides. The outer and inner boundaries are paved on one side only. How that differs from the steps is described in
+[Paving the outer and inner boundaries](#paving-the-outer-and-inner-boundaries).
+The main steps for one chain are:
 
 | Step | What is done | Main routines |
 |------|--------------|---------------|
@@ -123,7 +275,53 @@ The plan for a particular band width is discarded, and the next width is tried, 
 - the band is one of the two wider ones and it contains a node of another curve (step 6)
 
 If the plans for all three widths are discarded, the mesh is unchanged and the chain is meshed with
-the fallback strategy.
+its fallback.
+
+### Paving the outer and inner boundaries
+
+The outer and inner boundaries are paved by the same steps, before the interfaces, so that the
+interface bands keep clear of their new nodes. The differences are:
+
+- The mesh is on one side of the curve only: the side of most of the nodes of the ragged boundary edges
+  of the chain. Only that side gets a band edge loop, a paving row and a fill. The band may not reach the
+  other side, since there are no elements there.
+- The element size along the curve ([step 1](#1-sizes-along-the-curve)) is also at most the size of the cell of the quadtree grid at
+  the curve. The sizer refined the grid for the curvature of the boundary curves and the distances
+  between them, so the paving follows the same sizes as the elements it replaces. The curvature size
+  uses `paveBoundaryMaxTurn` (30°), but it never makes an element smaller than
+  `paveBoundaryMinSizeFraction` of the cell size. It refines only where a tight bend falls
+  inside one cell, e.g., the nose of an airfoil, which would otherwise be wrapped by one or two element
+  sides. Without the lower limit, the curvature next to a sharp joint gives rings of tiny elements.
+  An interface keeps the full curvature size: where curves are close, the grid is finer than the curve
+  itself needs, which would give many more elements along the interface.
+- The new nodes on the chords of the fill ([step 5](#5-filling-the-gap)) are spaced like the edges at the ends of the chord
+  and grow from there to the size of the grid cell inside: at a distance $s$ from an end with edges of
+  length $h_e$, the size is at most $h_e + s/2$ (`chordSpacing`), and the nodes are placed at equal steps
+  of the number of elements along the chord. This matters where the band removes all elements of a
+  region, e.g. across a narrow channel: spacing the chord like its ends alone would keep the size at the
+  curve across the whole region, where the grid grows away from the curve.
+- The grid itself is released before paving. Its cell sizes are kept in a `QuadTreeSizes` copy of
+  plain arrays, which `quadTreeSizeAt` searches.
+- A boundary for which paving fails is meshed by
+  [projection](#fallback-for-outer-and-inner-boundaries-projection).
+
+#### The background grid along inner boundaries
+
+Paving puts at least `minNumberOfElementsInsideArea` (4) elements across the smaller extent of a
+chain (see [Sizes along the curve](#1-sizes-along-the-curve)). The sizer applies the same rule to
+the quadtree grid (`ComputeInterfaceCurveScales` in `Sizer.f90`): along an interface chain, cells are at most
+that size; along an inner boundary, at most `innerBoundaryCellSizeFactor` (1.5) times that size. Without it, a small isolated body,
+e.g. an airfoil in a coarse far field, had cells along it up to four times the spacing of its paved
+nodes. The fill then had to make that jump within the narrow band, which left rosettes of irregular
+elements around it. The quadtree grid now grades the size out to the background, with at most a
+factor of two between neighboring cells.
+
+The factor 1.5 allows for the cell sizes being powers of two: a cell of exactly the paving size
+would often be refined to almost half of it, which adds many elements along the curve for little
+gain. The outer boundary has its own rule, the same size anywhere inside its bounding box.
+
+A wider band (the wider widths below) must not reach another curve. If it does, that width fails
+and the next one is tried.
 
 ### 1. Sizes along the curve
 
@@ -134,7 +332,7 @@ a chain of many curves so that the total number of samples stays near 40,000 (at
 - the **control size** of the sizer (the base size and the refinement regions), limited so that
   at least `minNumberOfElementsInsideArea` elements fit across the extent of the curve,
 - the **curvature size**, at which an element spans at most `paveMaxTurn` (30°) of turning of the
-  curve. The turning is summed over a window one size long, which is found iteratively, and it is
+  curve (`paveBoundaryMaxTurn` for an outer or inner boundary, see below). The turning is summed over a window one size long, which is found iteratively, and it is
   not summed across a joint, so a corner of the chain does not make the elements next to it small,
 - the **proximity size**, either
     - the distance divided by 2 to a part of the same curve that is near in space but at least three
@@ -181,7 +379,8 @@ for one band width before paving fails for this band width.
 A node is put at each joint of the chain. Between two joints, the number of edges is the
 integral of $1/h$ along the curve, rounded, and the nodes are placed at equal steps of that integral,
 so that the edges follow the sizes `hs`. The node pinned to a joint in
-[step 5 of the fallback](#5-joints-pinning-nodes-and-deciding-ties) is reused at that joint, so the joint keeps its node type. The other nodes on the curve are new.
+[the preparation](#joints-pinning-nodes-and-deciding-ties) is reused at that joint, so the joint keeps its node type.
+The other nodes on the curve are new.
 
 A region that is filled with quadrilaterals must have an even number of edges on its boundary. The
 loop of the band edge inside the curve is the edge of a region of quadrilaterals, so it always has an even number of edges.
@@ -197,12 +396,16 @@ A new node is placed off the curve, along the bisector of the angle $\theta$ at 
 Its distance from the curve node is normally 0.8 times the mean length of the two curve edges at
 that node. In a thin part of the region, the row could run into the other side. So, the distance is
 also limited to 0.45 times the distance to the nearest other node of the curve or of the band edge.
+A curve node behind the node being paved, on the other side of the curve, does not count, since the
+row grows away from it. Otherwise the thickness of a thin body, e.g. near the trailing edge of an
+airfoil, would pinch the row.
 How many elements a curve node gets depends on $\theta$, the angle on the side being paved:
 
 | Angle at the curve node | Elements at the node | Purpose |
 |---|---|---|
 | $\theta <$ `paveWedgeAngle` (120°) | one, a "wedge" | the node is a corner of a single element, which closes the row at an acute corner |
 | $\theta >$ `paveFanAngle` (240°) | three, a "fan" | the reflex angle is split into three angles of about 90° |
+| $\theta >$ `paveFan4Angle` (300°) | four | at a very sharp corner, e.g. the trailing edge of an airfoil, three elements would have angles well above 90° and a kite in the middle that points along the wake. Four elements put an edge along the bisector |
 | otherwise | two | a regular row |
 
 At a wedge, the two neighbors of the corner node do not get nodes of their own.
@@ -268,197 +471,59 @@ can pull a node along the curve almost onto its neighbor and leave a sliver ther
 
 ### Limitations
 
-- Only interface curves are paved. The outer and inner boundaries use the cookie cutter together with Schneiders template approach. The element size along them comes from the background grid and the refinement regions. Where, for
-  example, a short arc of the outer boundary meets a long straight line, the closely spaced nodes along the arc can meet coarse elements in a fan of thin elements. A refinement center at the arc helps there.
 - Paving is not guaranteed to succeed. A chain for which all three band widths fail (see the
-  [list of failure cases](#interface-paving)) is meshed with the fallback strategy. Its mesh then has
-  the quality of the fallback, not of paving.
+  [list of failure cases](#paving)) is meshed with its fallback. Its mesh then has
+  the quality of the fallback, not of paving. `ReportPavingFailures` warns about such a chain once
+  the mesh is done, with the reason the default band failed (`PAVE_FAILED_*`, set at each exit of
+  `PaveInterfaceWithBand`). It also warns about inverted elements, naming the chains they touch and
+  marking those that were not paved.
 - Where the band of a chain cuts part of the mesh off from the rest, e.g. between a curve and the
   outer boundary, that part is [paved over](#2-the-band). It is meshed again at about the size of its
   own elements, but its shape can change.
-- Paving is switched on or off for all interfaces with the `paving = ON` or `OFF` key at the top of the
-  `INTERFACE_BOUNDARIES` block (default `ON`). It sets `interfacePaving` of the model (`SMModel`).
-  The remaining settings are in `ProgramGlobals.f90` only, not in the control file:
 
-    | Setting | Default | Meaning |
-    |---|---|---|
-    | `paveBandWidth` | 1.5 | width of the band on each side of the curve, in local element sizes |
-    | `paveWedgeAngle` | 120° | below this angle, a curve node gets one element |
-    | `paveFanAngle` | 240° | above this angle, a curve node gets three elements |
-    | `paveMaxTurn` | 30° | the most turning of the curve along one element |
-    | `paveSamplesPerCurve` | 0 | samples of each curve; 0 chooses them from the number of curves in the chain |
+### Settings
 
-## Fallback: moving grid nodes onto the curve
+All chains are paved. The settings are in `ProgramGlobals.f90` only:
 
-This is the strategy for an interface chain that is not paved, either because paving failed for it or
-because paving is switched off with `paving = OFF`. Steps 1 to 5 also prepare the paving, see the
-[overview](#overview). Instead of new elements, a closed path of existing edges of the background grid
-mesh near the curve is chosen, and the nodes of that path are moved **onto** the interface curve. The
-elements next to the curve are then split with templates so that they have reasonable shapes on both sides.
+| Setting | Default | Meaning |
+|---|---|---|
+| `pavingEnabled` | true | developer switch: off, every chain uses its fallback. The test suite meshes the control files listed in `Benchmarks/BenchmarkFallbackFiles.txt` a second time with it off to test the fallbacks |
+| `paveBandWidth` | 1.5 | width of the band on each side of the curve, in local element sizes |
+| `paveWedgeAngle` | 120° | below this angle, a curve node gets one element |
+| `paveFanAngle` | 240° | above this angle, a curve node gets three elements |
+| `paveFan4Angle` | 300° | above this angle, a curve node gets four elements |
+| `paveMaxTurn` | 30° | the most turning of the curve along one element |
+| `paveBoundaryMaxTurn` | 30° | the same for the outer and inner boundaries |
+| `paveBoundaryMinSizeFraction` | 0.6 | the turning limit of a boundary does not make elements smaller than this fraction of the quadtree size |
+| `innerBoundaryCellSizeFactor` | 1.5 | the quadtree cells along an inner boundary are at most this factor times its smaller extent divided by `minNumberOfElementsInsideArea`, see [the background grid along inner boundaries](#the-background-grid-along-inner-boundaries) |
+| `paveSamplesPerCurve` | 0 | samples of each curve; 0 chooses them from the number of curves in the chain |
 
-The main steps of the interface meshing procedure are given below in the order in which they are performed.
+## Fallback for outer and inner boundaries: projection
+
+For an outer or inner boundary that is not paved, `GenerateBoundaryElements`
+(`MeshGeneratorMethods.f90`) builds one new layer of elements between the ragged boundary and the
+curve. Each ragged edge gets a new node on the curve, at the location found for its nodes in
+[step 4](#moving-the-nodes-onto-the-curve), and the edge and its image on the curve span a new
+element. At a joint of the chain, a template for the joint type (see the table in
+[Assumptions](#assumptions)) makes the elements at the corner instead. The spacing of the
+elements along the curve is therefore that of the background grid at the curve, which the sizer
+refined toward it (see [Sizing](#sizing)).
+
+## Fallback for interfaces: moving grid nodes onto the curve
+
+This is the strategy for an interface chain that is not paved, because paving failed for it (or
+`pavingEnabled` is off). The [preparation](#preparing-the-curves) has
+already chosen a closed path of edges of the background grid along the curve, moved its nodes
+**onto** the curve and pinned the joints. Instead of new elements, the fallback keeps that path:
 
 | Step | What is done | Main routines |
 |------|--------------|---------------|
-| 1 | Size the background grid for both sides of the interface | `Sizer.f90` |
-| 2 | Find the elements near each interface curve | `MarkInterfaceElements` |
-| 3 | Choose the closed path of edges that becomes the interface | `CollectInterfaceEdgesFromElementSides`, `PruneInterfaceEdges` |
-| 4 | Move the nodes of the path onto the curve | `LocateEdgeImagesOnBoundaries`, `MoveInterfaceNodesToBoundary` |
-| 5 | Pin nodes to the joints of the chain and spread the others out | `FlagEndNodes`, `SpreadCollapsedBoundaryLocations`, `MoveInterfaceNodesToImages` |
-| 6 | Topology cleanup and the first smoothing, with corner constraints | `PerformTopologyCleanup`, `SetInterfaceCornerConstraints` |
-| 7 | Split the elements touching the interface with templates | `SplitInterfaceElements` |
-| 8 | Reduce high valences on the interface | `ReduceNodeValences(nodesOnInterfaces = .TRUE.)` |
-| 9 | Final smoothing, then untangle and open up nearly flat elements | `UntangleInvertedElements` |
-| 10 | Assign the material IDs | `SetMaterialProperties` |
+| 1 | Put the nodes of the path at their spread-out locations on the curve | `MoveInterfaceNodesToImages` |
+| 2 | First smoothing, with constraints at the corners of the interface | `SetInterfaceCornerConstraints`, see [Cleanup](#topology-cleanup-and-the-first-smoothing) |
+| 3 | Split the elements touching the interface with templates | `SplitInterfaceElements` |
+| 4 | Reduce high valences on the interface | `ReduceNodeValences(nodesOnInterfaces = .TRUE.)` |
 
-### 1. Sizing
-
-The sizer refines the background grid so that there are sufficient elements between curves that face
-each other and across thin parts of an interface curve. As an interface is meshed on both sides, the
-distance from an interface curve to itself counts interior as well as across its exterior, depending
-on the concavity of the curve (`Sizer.f90`).
-The distances are found by searches over the points of the segmented curves, which
-are copied into plain arrays and filtered with bounding boxes to keep large models (with many curve
-segments or with many points) computationally efficient.
-
-### 2. Marking interface elements
-
-`MarkInterfaceElements` (`MeshGeneratorMethods.f90`) loops over the interface curves and the
-elements of the background grid mesh. The four corners of each element are classified with the
-winding number of the segmented curve, as `INSIDE` ($|w| > 0.6$) or `OUTSIDE` ($w = 0$). An element
-with corners on both sides straddles the curve. An element whose corners are all on one side is
-still marked if a point of the curve, or a point interpolated along a curve segment, lies inside
-the element. The nodes of a marked element get the chain ID of the curve (`bCurveChainID`).
-
-### 3. Choosing the interface path
-
-The edges that will be moved onto the interface curve are chosen in
-`CollectInterfaceEdgesFromElementSides` (`MeshBoundaryMethods.f90`). The idea is to classify
-whole elements, not nodes, as inside or outside of the curve. The interface path is then the set
-of edges between an inside and an outside element:
-
-1. Each element is classified by its centroid. If the centroid is within a quarter of the
-   element size of the curve, the fraction of the element's area inside the curve decides
-   (inside if more than one half, `elementInsideFraction`).
-
-2. Only the largest connected inside region and the largest connected outside region are kept.
-   All other regions are switched to the other side (`MergeDisconnectedRegions`), so that a single
-   loop separates them.
-
-3. An element with three or more interface edges is a one element wide bump or notch. For
-   example, the "bump" inside element `B` below has outside neighbors on three of its sides, where the
-   interface edges are marked by `‖` and `=`:
-
-    ```text
-       outside   outside   outside
-      +--------+=========+--------+
-      | outside‖    B    ‖ outside|
-      +========+---------+========+
-       inside    inside    inside
-    ```
-
-    The interface path would wrap around `B` along three of its edges, which touch all four of its
-    nodes. All four nodes would then be moved onto a short, nearly straight piece of the curve,
-    which flattens `B` into a sliver or folds it. Switching `B` to the other side straightens the
-    path, so that only one of its edges lies on the interface:
-
-    ```text
-      +--------+---------+--------+
-      | outside|    B    | outside|
-      +========+=========+========+
-       inside    inside    inside
-    ```
-
-    Now only two nodes of the "bump" element `B` are moved onto the curve and it keeps a regular quadrilateral
-    shape. The interface curve passes close to `B`, so the cost is only that those two nodes move a
-    little farther to reach it. A notch, i.e. an outside element that reaches one element deep
-    into an inside region, is treated similarly.
-
-4. An element whose two interface edges meet at a node would have three nodes on the curve:
-   the shared node and the two nodes at the other ends of the edges. If the curve between the two end nodes has a
-   corner that points toward the element, as at a reflex corner, the element would wrap around that corner
-   and fold once its nodes are moved onto the curve. It is
-   switched (once) so that the path runs through its fourth node, which then takes the corner
-   (`flipCornerWrappingElements`, `FindCornerTowardPoint`). The switch is skipped if a
-   neighboring node already takes the corner.
-
-5. A node with more than two interface edges is a "pinch". The least certain element touching
-   it, i.e. the one with an inside fraction closest to one half, is switched. One pinch is
-   removed at a time.
-
-Steps 2 to 5 are repeated until no pinch elements remain, at most 100 times. If pinches remain, a
-warning is posted. Finally, `PruneInterfaceEdges` removes dangling
-edges and chords that are left at thin features, so that every node of the path has exactly two
-interface edges. The nodes of the path are marked `INSIDE`, which here means "on the interface",
-and their edges get the type `ON_INTERFACE`.
-
-### 4. Moving the nodes onto the curve
-
-Unlike for outer and inner boundaries, no boundary elements are generated for an interface.
-The nodes of the path are associated with the nearest location on the interface curve
-(`LocateEdgeImagesOnBoundaries`, `AssociateBoundaryEdgesToCurve`) and moved there
-(`MoveInterfaceNodesToBoundary`). The nearest location on an interface curve is found by sampling the
-curve parameter in a window around the previous guess before refining with `fmin`
-(`ParametrizationAtPointNear`). This avoids finding a point on the wrong side of a thin
-region of the domain, where the distance has more than one local minimum.
-
-### 5. Joints: pinning nodes and deciding ties
-
-After the nodes are on the interface curve, each joint of the chain gets one node pinned to it in `FlagEndNodes` (`MeshGeneratorMethods.f90`).
-This is what keeps corners of the interface sharp.
-
-- **Interior joints** ($t = k/n$, $k = 1,\dots,n-1$): the node whose chain parameter
-  `gWhereOnBoundary` is closest to $k/n$ is pinned. The comparison is a strict over the nodes
-  in the order of the boundary path, so if two nodes are equally close, the first one in the
-  path wins. The distance is measured in the chain parameter, not in arc length.
-- **The start/end joint** ($t = 0 \equiv 1$): the node with the smallest parameter $t_0$ and the
-  node with the largest parameter $t_1$ are compared. If $t_0 < 1 - t_1$ the first one is
-  pinned to $t = 0$, otherwise (including a tie) the second one is pinned to $t = 1$.
-- **Row reversals**: all nodes within the minimization tolerance of the reversal point are
-  pinned to it, since more than one node can be closest to it.
-
-A pinned node gets `whereOnBoundary = 0` (or `1`) on its curve and the joint classification as its
-node type. There is no check that the same node is the closest node to two joints. If a curve of
-the chain is shorter than the local element size, the later joint takes the node.
-
-After this, the nodes in between are spread out (`SpreadCollapsedBoundaryLocations`). A node that is not
-pinned is moved to the parametric midpoint of its neighbors provided its location is not ahead of its
-neighbor along the curve, or if the distance to a neighbor on the curve is less than `0.4` times the
-length of the original grid edge. `MoveInterfaceNodesToImages` puts the nodes at their new
-locations.
-
-Later, whenever the nodes are put back on the curve (`FindCurveLocationsforNodes`), a node that
-is not pinned and runs into the end of its curve stays where it was instead of collapsing onto the
-pinned node at the joint. Pinned nodes are kept fixed during smoothing (`SetNodeActiveStatus`).
-All other interface nodes slide along the curve where the smoother removes the normal component of
-their acceleration. This matches the strategy used for nodes on a physical boundary.
-
-### 6. Topology cleanup and the first smoothing
-
-The interior topology cleanup (`PerformTopologyCleanup`) reduces valence 7 nodes and removes
-diamond elements away from the curves. The nodes on the boundary and interface curves are left
-alone at this stage.
-
-During the first smoothing, the elements at a sharp corner of an interface get extra help
-(`SetInterfaceCornerConstraints`, `SpringMeshSmoother.f90`). The candidates are the interface
-nodes pinned at a joint, and the angle between the two interface edges at the node decides
-whether there is a corner:
-
-- If the reflex side of the corner is shared by three elements, the two edges from the corner
-  into that region should continue the two sides of the corner, so that all three elements have
-  angles of about 90° at the corner. The springs only balance edge lengths and would pull these
-  edges together. The nodes at the ends of those edges are therefore moved onto the extensions of
-  the sides and constrained to move along them.
-- If the reflex side is shared by two elements, the edge between them is put on the bisector of
-  the reflex angle and constrained to it (e.g. 135° + 135° at a 90° corner).
-- Constrained nodes are kept a minimum distance from the corner.
-
-Corners where the mesh does not have one of these layouts are left alone. The constraints to the
-side extensions only apply in the first smoothing. In the second smoothing the elements at the
-corner have been split (described next), and holding the new nodes on those lines would squeeze the
-elements between them into slivers.
-
-### 7. Templates for the elements at the interface
+### Templates for the elements at the interface
 
 After the nodes are on the interface curve, the elements on both sides of it can be triangles (three nodes
 on the curve), wedges (one node on the curve) or regular quads (two nodes, one edge on the curve).
@@ -521,7 +586,7 @@ angle at that node is less than 135° (`MAX_CORNER_ANGLE`), the element is split
 (`quadMinScaledJacobian`); a tie goes to `P`–`(f+3)`. The corner node then belongs to one element
 only and keeps its full angle.
 
-### 8. Valences on the interface
+### Valences on the interface
 
 Splitting an element with three nodes on the curve adds an element at its middle node. Where the
 interface path turns, this leaves a fan of thin elements around a node of valence 7 on the curve.
@@ -531,7 +596,44 @@ a diamond element, while the node itself stays on the curve. Nodes at or next to
 alone, since more elements on one side of a corner are expected there and these elements are
 constrained by the smoother.
 
-### 9. Untangling and opening flat elements
+## Cleanup, smoothing and materials
+
+These steps run for the whole mesh, along paved and fallback curves alike.
+
+### Topology cleanup and the first smoothing
+
+The interior topology cleanup (`PerformTopologyCleanup`) reduces valence 7 nodes and removes
+diamond elements away from the curves. The nodes on the boundary and interface curves are left
+alone at this stage.
+
+During the first smoothing, the elements at a sharp corner of an interface get extra help
+(`SetInterfaceCornerConstraints`, `SpringMeshSmoother.f90`). The candidates are the interface
+nodes pinned at a joint, and the angle between the two interface edges at the node decides
+whether there is a corner:
+
+- If the reflex side of the corner is shared by three elements, the two edges from the corner
+  into that region should continue the two sides of the corner, so that all three elements have
+  angles of about 90° at the corner. The springs only balance edge lengths and would pull these
+  edges together. The nodes at the ends of those edges are therefore moved onto the extensions of
+  the sides and constrained to move along them.
+- If the reflex side is shared by two elements, the edge between them is put on the bisector of
+  the reflex angle and constrained to it (e.g. 135° + 135° at a 90° corner).
+- At a sharp corner of a paved outer or inner boundary, the reflex side is shared by the fan of
+  elements that paving put there. A fan of three elements has two edges from the corner into the
+  region (the other two edges at the corner lie along the boundary). They are put on the rays that
+  split the reflex angle into three equal angles. A fan of four (`paveFan4Angle`) has three such
+  edges. They are put on the rays at a quarter, half and three quarters of the reflex angle.
+  Unlike the constraints at an interface, these are kept in every smoothing: the elements along
+  a fallback interface are split in the final cleanup, but the elements along an outer or
+  inner boundary are not.
+- Constrained nodes are kept a minimum distance from the corner.
+
+Corners where the mesh does not have one of these layouts are left alone. The constraints to the
+side extensions only apply in the first smoothing. In the second smoothing the elements at the
+corner of a fallback interface have been split ([templates](#templates-for-the-elements-at-the-interface)), and holding the new nodes on those lines would squeeze the
+elements between them into slivers.
+
+### Untangling and opening flat elements
 
 After the final smoothing, `UntangleInvertedElements` (`MeshCleaner.f90`) repairs the elements
 that the smoother could not fix. It uses the **corner Jacobian** of an element: at each corner it
@@ -576,7 +678,7 @@ folded over at that corner. The two steps are:
 These steps apply to all elements, not only those at interfaces. These clean-up steps are needed
 mostly where curves come close to each other or meet at a corner.
 
-### 10. Material assignment
+### Material assignment
 
 For the ISM-MM format, `SetMaterialProperties` assigns the material IDs after all changes to the
 mesh are done. The IDs themselves are set up before meshing, from the `material name` of each
