@@ -103,8 +103,6 @@
 %
     \begin{OUTER_BOUNDARY}
 
-        paving = ON / OFF (default: ON)
-
         \begin{PARAMETRIC_EQUATION_CURVE}
            name =
            xEqn = x(t) =
@@ -157,8 +155,6 @@
 %
     \begin{INNER_BOUNDARIES}
 
-       paving = ON / OFF (default: ON)
-
        \begin{CHAIN}
           name =
 %
@@ -189,8 +185,6 @@
 %   *** INTERFACE BOUNDARY DESCRIPTIONS ***
 %
     \begin{INTERFACE_BOUNDARIES}
-
-       paving = ON / OFF (default: ON)
 
        \begin{CHAIN}
           name =

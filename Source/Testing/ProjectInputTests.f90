@@ -45,7 +45,7 @@
       USE SMChainedCurveClass
       USE SMMeshObjectsModule
       USE MeshProjectClass
-      USE MeshGenerationMethods    , ONLY : GenerateQuadMesh
+      USE MeshGenerationMethods    , ONLY : GenerateQuadMesh, ReportPavingFailures
       USE MeshController3D         , ONLY : Check3DMeshParametersIntegrity
       USE SMTopographyFromFileClass, ONLY : SMTopographyFromFile, releaseDFTopography
       USE ProgramGlobals           , ONLY : BBOX_TOP, BBOX_LEFT, BBOX_BOTTOM, BBOX_RIGHT
@@ -413,35 +413,122 @@
          CALL ClearExceptions
 !
 !        ---------------------------------------------------------------
-!        paving = GRADED: read for the outer and inner boundaries. It is
-!        not available for interfaces, which warn and pave as with ON
+!        The paving key of the boundary blocks is no longer used: all
+!        chains are paved. Old control files still run, and each block
+!        with the key warns, whatever its value (ON, OFF or GRADED).
 !        ---------------------------------------------------------------
 !
          CALL BuildProjectFromText([controlInputText([runParametersText("ISM"), backgroundGridText()]),  &
                                     [CHARACTER(LEN=LL) :: "\begin{MODEL}", "\begin{OUTER_BOUNDARY}",     &
-                                                          "paving = GRADED"],                            &
+                                                          "paving = ON"],                                &
                                     circleText("outer", "[0.0,0.0,0.0]", "4.0"),                         &
                                     [CHARACTER(LEN=LL) :: "\end{OUTER_BOUNDARY}",                        &
-                                                          "\begin{INNER_BOUNDARIES}", "paving = ON"],    &
+                                                          "\begin{INNER_BOUNDARIES}", "paving = GRADED"],&
                                     chainText("hole", circleText("hole", "[1.0,0.0,0.0]", "0.5")),       &
                                     [CHARACTER(LEN=LL) :: "\end{INNER_BOUNDARIES}",                      &
-                                                          "\begin{INTERFACE_BOUNDARIES}",                &
-                                                          "paving = GRADED"],                            &
+                                                          "\begin{INTERFACE_BOUNDARIES}", "paving = OFF"],&
                                     chainText("ring", circleText("ring", "[-1.5,0.0,0.0]", "0.5")),      &
-                                    [CHARACTER(LEN=LL) :: "\end{INTERFACE_BOUNDARIES}", "\end{MODEL}"]], &
+                                    [CHARACTER(LEN=LL) :: "\end{INTERFACE_BOUNDARIES}", "\end{MODEL}"]],  &
                                     controlDict, project)
-         CALL FTAssert(test = project % model % outerPaving .AND. project % model % outerGraded, &
-                       msg  = "paving = GRADED for the outer boundary")
-         CALL FTAssert(test = project % model % innerPaving .AND. .NOT.project % model % innerGraded, &
-                       msg  = "paving = ON for the inner boundaries is not graded")
-         CALL FTAssert(test = project % model % interfacePaving, msg = "paving = GRADED for interfaces paves")
-         CALL FTAssert(test = raised(WARNING_ERROR_EXCEPTION, "paving = GRADED is not available in INTERFACE_BOUNDARIES"), &
-                       msg  = "paving = GRADED for interfaces warns")
+         CALL FTAssert(test = .NOT.catch(FATAL_ERROR_EXCEPTION), msg = "Old paving keys are accepted")
+         CALL FTAssert(test = raisedAll(WARNING_ERROR_EXCEPTION,                                                  &
+                                        [CHARACTER(LEN=LL) :: "The paving key in OUTER_BOUNDARY is no longer used", &
+                                                              "The paving key in INNER_BOUNDARIES is no longer used", &
+                                                              "The paving key in INTERFACE_BOUNDARIES is no longer used"]), &
+                       msg  = "Old paving keys warn")
          CALL releaseMeshProject(project)
          CALL releaseFTValueDictionary(controlDict)
          CALL ClearExceptions
 
       END SUBROUTINE ProjectOptionTests
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      SUBROUTINE PavingReportTests(optData)
+         USE ProgramGlobals, ONLY : pavingEnabled, chainWasPaved
+         IMPLICIT NONE
+!
+!        ---------------------------------------------------------------
+!        ReportPavingFailures: a square interface 0.005 from the edge of
+!        the background grid cannot be paved (the gap there cannot be
+!        filled), which is reported with the reason. With paving off
+!        (pavingEnabled), the fallback is not reported. 0.008 from the
+!        edge, the square is paved but leaves inverted elements in the
+!        gap, which are reported with their position.
+!        ---------------------------------------------------------------
+!
+         CHARACTER(LEN=1), POINTER, OPTIONAL :: optData(:)
+
+         TYPE (FTValueDictionary), POINTER :: controlDict
+         CLASS(MeshProject)      , POINTER :: project
+         INTEGER                           :: errorCode
+
+         CALL ClearExceptions
+         CALL BuildProjectFromText(squareNearEdgeText("-0.095"), controlDict, project)
+         errorCode = A_OK_ERROR_CODE
+         CALL GenerateQuadMesh(project, errorCode)
+         CALL ReportPavingFailures(project)
+         CALL FTAssert(test = .NOT.chainWasPaved(1), msg = "The square near the edge is not paved")
+         CALL FTAssert(test = raised(WARNING_ERROR_EXCEPTION, "Paving failed for Square: the gap between the first row"), &
+                       msg  = "Paving failure is reported with its reason")
+         CALL releaseMeshProject(project)
+         CALL releaseFTValueDictionary(controlDict)
+         CALL ClearExceptions
+
+         pavingEnabled = .FALSE.
+         CALL BuildProjectFromText(squareNearEdgeText("-0.095"), controlDict, project)
+         errorCode = A_OK_ERROR_CODE
+         CALL GenerateQuadMesh(project, errorCode)
+         CALL ReportPavingFailures(project)
+         pavingEnabled = .TRUE.
+         CALL FTAssert(test = .NOT.raised(WARNING_ERROR_EXCEPTION, "Paving failed"), &
+                       msg  = "Without paving, the fallback is not reported")
+         CALL releaseMeshProject(project)
+         CALL releaseFTValueDictionary(controlDict)
+         CALL ClearExceptions
+
+         CALL BuildProjectFromText(squareNearEdgeText("-0.092"), controlDict, project)
+         errorCode = A_OK_ERROR_CODE
+         CALL GenerateQuadMesh(project, errorCode)
+         CALL ReportPavingFailures(project)
+         CALL FTAssert(test = chainWasPaved(1), msg = "The square farther from the edge is paved")
+         CALL FTAssert(test = raisedAll(WARNING_ERROR_EXCEPTION, [CHARACTER(LEN=LL) :: "inverted elements", &
+                                                                  "the first at ("]),                     &
+                       msg  = "Inverted elements are reported with their position")
+         CALL releaseMeshProject(project)
+         CALL releaseFTValueDictionary(controlDict)
+         CALL ClearExceptions
+
+      END SUBROUTINE PavingReportTests
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      FUNCTION squareNearEdgeText( xLeft ) RESULT(text)
+         IMPLICIT NONE
+!
+!        An interface square whose left side, at x = xLeft, is close to
+!        the left edge of the background grid at x = -0.1 (see
+!        Benchmarks/ControlFiles/PavingFallback.control)
+!
+         CHARACTER(LEN=*)               :: xLeft
+         CHARACTER(LEN=LL), ALLOCATABLE :: text(:)
+
+         text = [CHARACTER(LEN=LL) :: "\begin{CONTROL_INPUT}", runParametersText("ISM"),                 &
+                 "\begin{BACKGROUND_GRID}", "x0 = [-0.1, -0.05, 0.0]", "dx = [0.025, 0.025, 0.0]",     &
+                 "N  = [10, 10, 1]", "\end{BACKGROUND_GRID}",                                          &
+                 "\begin{SPRING_SMOOTHER}", "smoothing = ON", "smoothing type = LinearAndCrossbarSpring", &
+                 "number of iterations = 25", "\end{SPRING_SMOOTHER}", "\end{CONTROL_INPUT}",           &
+                 "\begin{MODEL}", "\begin{INTERFACE_BOUNDARIES}", "\begin{CHAIN}", "name = Square",     &
+                 "\begin{END_POINTS_LINE}", "name = Bottom",                                           &
+                 "xStart = [" // xLeft // ", -0.0313, 0.0]", "xEnd = [0.0513, -0.0313, 0.0]",           &
+                 "\end{END_POINTS_LINE}", "\begin{END_POINTS_LINE}", "name = Right",                   &
+                 "xStart = [0.0513, -0.0313, 0.0]", "xEnd = [0.0513, 0.1012, 0.0]",                    &
+                 "\end{END_POINTS_LINE}", "\begin{END_POINTS_LINE}", "name = Top",                     &
+                 "xStart = [0.0513, 0.1012, 0.0]", "xEnd = [" // xLeft // ", 0.1012, 0.0]",             &
+                 "\end{END_POINTS_LINE}", "\begin{END_POINTS_LINE}", "name = Left",                    &
+                 "xStart = [" // xLeft // ", 0.1012, 0.0]", "xEnd = [" // xLeft // ", -0.0313, 0.0]",   &
+                 "\end{END_POINTS_LINE}", "\end{CHAIN}", "\end{INTERFACE_BOUNDARIES}", "\end{MODEL}"]
+      END FUNCTION squareNearEdgeText
 !
 !////////////////////////////////////////////////////////////////////////
 !

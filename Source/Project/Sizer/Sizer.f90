@@ -1432,8 +1432,31 @@
       SUBROUTINE ComputeInterfaceCurveScales( self )
 !
 !     -----------------------------------------------------------
-!     Use interface curve bounding boxes to ensure that enough
-!     elements are placed inside an interface curve.
+!     Ensure that enough elements are placed across each interface
+!     and inner boundary curve, as paving does along these curves
+!     (InterfaceCurveSizes), so that the background grid along a
+!     curve is not much coarser than the elements paved on it.
+!     -----------------------------------------------------------
+!
+         IMPLICIT NONE
+         CLASS(MeshSizer) :: self
+
+         IF ( self % noOfInterfaceBoundaries > 0 )     CALL SetChainAreaScales( self % interfaceBoundariesList, 1.0_RP )
+         IF ( self % noOfInnerBoundaries > 0 )         CALL SetChainAreaScales( self % innerBoundariesList, &
+                                                                                innerBoundaryCellSizeFactor )
+
+      END SUBROUTINE ComputeInterfaceCurveScales
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      SUBROUTINE SetChainAreaScales( list, factor )
+!
+!     -----------------------------------------------------------
+!     Use the bounding box of each chain in the list to ensure
+!     that enough elements are placed across it. The scale along
+!     the chain is at most factor*(its smaller extent) divided by
+!     minNumberOfElementsInsideArea. Chains around cracks are left
+!     out.
 !     -----------------------------------------------------------
 !
          IMPLICIT NONE
@@ -1442,7 +1465,8 @@
 !        Arguments
 !        ---------
 !
-         CLASS(MeshSizer) :: self
+         CLASS(FTLinkedList), POINTER :: list
+         REAL(KIND=RP)                :: factor
 !
 !        ---------------
 !        Local variables
@@ -1456,14 +1480,24 @@
          CLASS(FTObject)             , POINTER :: obj => NULL()
          INTEGER                               :: k, j
 !
-         IF ( self % noOfInterfaceBoundaries == 0 )     RETURN
 
          ALLOCATE(iterator)
-         CALL iterator % initWithFTLinkedListClass(self % interfaceBoundariesList)
+         CALL iterator % initWithFTLinkedListClass(list)
          CALL iterator % setToStart
          DO WHILE (.NOT.iterator % isAtEnd())
             obj => iterator % object()
             CALL castToChainedSegmentedCurve(obj,chain)
+!
+!           ---------------------------------------------------------
+!           A chain around cracks encloses no area: a straight crack
+!           has no width, or none at all along an axis. Its faces are
+!           sized by the curves and the distances between them
+!           ---------------------------------------------------------
+!
+            IF ( chain % isCrack )     THEN
+               CALL iterator % moveToNext()
+               CYCLE
+            END IF
 
             cHeight = Height( chain )
             cWidth  = Width ( chain )
@@ -1473,7 +1507,7 @@
 !           Require at least minNumberOfElementsInsideCurve elements
 !           --------------------------------------------------------
 !
-            cScale = cSize/ minNumberOfElementsInsideArea
+            cScale = factor*cSize/ minNumberOfElementsInsideArea
             DO k = 1, chain % curveCount()
                segment => chain % segmentedCurveAtIndex(k)
                DO j = 1, segment % COUNT()
@@ -1488,7 +1522,7 @@
          obj => iterator
          CALL release(obj)
 
-      END SUBROUTINE ComputeInterfaceCurveScales
+      END SUBROUTINE SetChainAreaScales
 !
 !////////////////////////////////////////////////////////////////////////////////////////////////
 !

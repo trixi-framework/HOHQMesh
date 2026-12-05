@@ -1,8 +1,7 @@
 # Boundary Paving and Interface Algorithms
 
 This page describes, for developers, how the elements along the outer, inner and interface boundary
-curves are made. For what the `paving` options do and when to use them, see
-[Boundary Meshing](boundary-meshing.md).
+curves are made. For what users see of it (the fallbacks and their warnings), see [Boundary Meshing](boundary-meshing.md).
 
 ## Overview
 
@@ -11,8 +10,8 @@ HOHQMesh has three types of boundary curves, each defined as a closed chain of c
 - **Outer boundary**: all elements outside of this curve are removed.
 - **Inner boundaries**: all elements inside any of these curves are removed, which creates holes.
 - **Crack boundaries**: open curves, but the model turns them into closed chains of the outer and inner boundaries before meshing, see [Cracks](#cracks).
-- **Interface boundaries**: no elements are removed. Instead, the mesh is made to conform to the curve,
-  so that element edges lie along it, and both sides of the curve are meshed. Interfaces are
+- **Interface boundaries**: neither side is cut out of the mesh. Instead, the mesh is made to conform to
+  the curve, so that element edges lie along it, and both sides of the curve are meshed. Interfaces are
   used to separate materials (see the [ISM-MM format](TheISMMeshFileFormats.md#BaseMaterialDefinition)),
   that are labeled with a material name.
   Such meshes are suitable for spectral element approximations of problems like wave
@@ -38,7 +37,7 @@ after the background grid has been turned into elements:
 
 Steps 1 to 5 [prepare](#preparing-the-curves) every chain, paved or not. Paving (step 6) then
 removes a band of elements along the chain and meshes it again from the curve, keeping only the nodes
-pinned to the joints. A chain for which paving fails, or is switched off with `paving = OFF`, keeps
+pinned to the joints. A chain for which paving fails keeps
 the result of the preparation and goes on with its fallback. So a mesh can contain paved and
 fallback curves.
 
@@ -99,12 +98,14 @@ The fallbacks differ for the two kinds of curves:
 These steps run for every chain before paving (steps 1 to 5 above). For the outer and inner
 boundaries, they are the long-standing cookie cutter steps: the elements outside of the domain or too
 close to a boundary are removed (`MarkExteriorElements`, see [How HOHQMesh Works](how-hohqmesh-works.md)),
-which leaves a ragged boundary of element edges. An interface removes no elements, so its path has to
-be chosen, as described here.
+which leaves a ragged boundary of element edges. An interface keeps the elements on both sides, so
+there is no ragged edge and its path has to be chosen, as described here.
 
 ### Sizing
 
-The sizer refines the background grid so that there are sufficient elements between curves that face
+Along every curve, the sizer refines the background grid by the radius of curvature of the curve, the
+[error-controlled sizes](error-controlled-adaptive-meshing.md) of boundary optimization, and the
+refinement regions. It also refines it so that there are sufficient elements between curves that face
 each other and across thin parts of an interface curve. As an interface is meshed on both sides, the
 distance from an interface curve to itself counts interior as well as across its exterior, depending
 on the concavity of the curve (`Sizer.f90`).
@@ -236,16 +237,16 @@ The rest of the domain keeps the elements of the
 background grid and applies the algorithm of Schneiders that uses templates.
 Compared with the fallbacks, projection and moving grid nodes onto the curve, paving offers three advantages:
 
-- The element size along the curve comes from its geometry, i.e. curvature,
-  its length between joints, and its distance to itself and to other curves, rather than from the
-  background grid.
+- The element size along the curve is computed from its geometry at each point, i.e. curvature,
+  its length between joints, and its distance to itself and to other curves. The fallbacks use the
+  nodes of the background grid instead, whose cells are refined toward the curve by similar criteria
+  but only in steps of two, and whose nodes fall wherever the grid meets the curve.
 - Every joint of the chain gets a node, so the corners of the interface are kept sharp.
 - The first row of elements on each side of an interface is aligned with the respective curve
   from the start, so no elements need to be split.
 
 The routines are in `MeshGeneratorMethods.f90`. The steps are described below for an interface,
-which is paved on both sides. The outer and inner boundaries are paved on one side only. How that,
-and graded paving, differs from the steps is described first, in
+which is paved on both sides. The outer and inner boundaries are paved on one side only. How that differs from the steps is described in
 [Paving the outer and inner boundaries](#paving-the-outer-and-inner-boundaries).
 The main steps for one chain are:
 
@@ -280,10 +281,7 @@ its fallback.
 ### Paving the outer and inner boundaries
 
 The outer and inner boundaries are paved by the same steps, before the interfaces, so that the
-interface bands keep clear of their new nodes. Paving is switched on or off for the outer boundary with
-`paving = ON` or `OFF` at the top of the `OUTER_BOUNDARY` block, and for all inner boundaries with the
-same key in the `INNER_BOUNDARIES` block (default `ON` for both, see [The Model](the-model.md)).
-The differences are:
+interface bands keep clear of their new nodes. The differences are:
 
 - The mesh is on one side of the curve only: the side of most of the nodes of the ragged boundary edges
   of the chain. Only that side gets a band edge loop, a paving row and a fill. The band may not reach the
@@ -305,50 +303,26 @@ The differences are:
   curve across the whole region, where the grid grows away from the curve.
 - The grid itself is released before paving. Its cell sizes are kept in a `QuadTreeSizes` copy of
   plain arrays, which `quadTreeSizeAt` searches.
-- A boundary for which paving fails, or is switched off, is meshed by
-  [projection](#fallback-for-outer-and-inner-boundaries-projection). With
-  `-verbose`, a failure is reported as `Boundary paving failed for <chain name>`.
+- A boundary for which paving fails is meshed by
+  [projection](#fallback-for-outer-and-inner-boundaries-projection).
 
-#### Graded paving
+#### The background grid along inner boundaries
 
-With `paving = GRADED` in the `OUTER_BOUNDARY` or `INNER_BOUNDARIES` block (`GRADED` is not available
-for interfaces), the elements grow gradually from the spacing along the boundary to the size of the
-quadtree cells. It is meant for an isolated boundary that is much finer than the background mesh, e.g.
-an airfoil in a coarse far field. With one row, the fill has to make that jump within a narrow band, so
-the elements behind the trailing edge of an airfoil change size abruptly. Two things change:
+Paving puts at least `minNumberOfElementsInsideArea` (4) elements across the smaller extent of a
+chain (see [Sizes along the curve](#1-sizes-along-the-curve)). The sizer applies the same rule to
+the quadtree grid (`ComputeInterfaceCurveScales` in `Sizer.f90`): along an interface chain, cells are at most
+that size; along an inner boundary, at most `innerBoundaryCellSizeFactor` (1.5) times that size. Without it, a small isolated body,
+e.g. an airfoil in a coarse far field, had cells along it up to four times the spacing of its paved
+nodes. The fill then had to make that jump within the narrow band, which left rosettes of irregular
+elements around it. The quadtree grid now grades the size out to the background, with at most a
+factor of two between neighboring cells.
 
-- The band is `paveGradedBandFactor` (11) times wider. Most of the grading is done by the fill
-  (FillBetweenLoops), which then has room to grow the elements out to the cell size over a longer
-  distance, in nearly radial lines around the boundary. If no band width can be paved that way, e.g.
-  because the wider band reaches another curve, the normal band is used.
-- A second row is paved on the front of the first one (`PaveSecondRow`), `paveRowGrowth` (1.4) times
-  as high. It absorbs the first jump in size away from the curve. Without it, the fill starts right
-  at the curve spacing and makes sharper elements next to the first row.
+The factor 1.5 allows for the cell sizes being powers of two: a cell of exactly the paving size
+would often be refined to almost half of it, which adds many elements along the curve for little
+gain. The outer boundary has its own rule, the same size anywhere inside its bounding box.
 
-The second row does not have to go all the way around the boundary. Each edge of the front is
-checked on its own, and gets an element only if, at both of its ends,
-
-- the front is still finer than the quadtree cells, so there is still a size difference to grade, and
-- at least two row heights are left before the edge of the band, so the fill still has room.
-
-Neighboring edges that pass form a run along the front. Runs of fewer than three edges are dropped,
-so that no single elements stick out of the front. At each end of a run, the new front steps back to
-the old front along the side of the run's last element, so the front stays one closed loop.
-
-- Along a nearly straight front (turning less than 30° at a node), three front edges that are together
-  shorter than 1.2 cells become one edge of the new front, with four elements (a 3-to-1 transition).
-- The row height may change by at most a factor of 1.25 from one front node to the next. The height
-  follows the local spacing, so without the limit the row would race ahead at a transition, where the
-  front is coarser, and leave a step in the front next to its finer neighbors. The fill then has to turn sharply around that step.
-- The height is at most the size of the quadtree cell.
-- After the row is paved, its new front nodes are checked against the band edge. If a node is closer
-  to it than the local spacing, the front edges within two spacings of that node are switched off and
-  the row is paved again, up to eight times. If it still does not fit, the boundary keeps one row.
-
-Graded paving helps **only** where the boundary is much finer than the background mesh. When the
-background is already about as fine (e.g. several airfoils close together, or a domain meshed mostly
-by the regular background grid), the wider band replaces regular background elements with a less
-regular fill. Therefore `paving = ON` is the default.
+A wider band (the wider widths below) must not reach another curve. If it does, that width fails
+and the next one is tried.
 
 #### Cracks
 
@@ -417,7 +391,7 @@ nodes in two parts, so that no element bridges a crack.
 The paved row then has separate nodes on the two faces, at the same positions, and shares the node at each tip.
 Where cracks meet, each region between them gets its own node at the junction.
 
-**No fallback.** Projection cannot mesh a crack, so a crack is always paved, whatever the `paving` key of the inner boundaries says.
+**No fallback.** Projection cannot mesh a crack, so a crack is always paved, even with the developer switch `pavingEnabled` off.
 If paving fails, `GenerateQuadMeshFromGrid` returns
 `CRACK_PAVING_ERROR_CODE`, and the mesh is generated again with half the background grid size (as for any failure there).
 If that fails too, the program stops.
@@ -578,7 +552,10 @@ can pull a node along the curve almost onto its neighbor and leave a sliver ther
 
 - Paving is not guaranteed to succeed. A chain for which all three band widths fail (see the
   [list of failure cases](#paving)) is meshed with its fallback. Its mesh then has
-  the quality of the fallback, not of paving. A crack has no fallback (see [Cracks](#cracks)).
+  the quality of the fallback, not of paving. `ReportPavingFailures` warns about such a chain once
+  the mesh is done, with the reason the default band failed (`PAVE_FAILED_*`, set at each exit of
+  `PaveInterfaceWithBand`). It also warns about inverted elements, naming the chains they touch and
+  marking those that were not paved. A crack has no fallback (see [Cracks](#cracks)).
 - A crack cannot yet touch an inner or interface boundary, and cracks that meet at a sharp angle (below about 40°) tend to give elements with small angles.
 - Where the band of a chain cuts part of the mesh off from the rest, e.g. between a curve and the
   outer boundary, that part is [paved over](#2-the-band). It is meshed again at about the size of its
@@ -586,23 +563,19 @@ can pull a node along the curve almost onto its neighbor and leave a sliver ther
 
 ### Settings
 
-Paving is switched on or off for all interfaces with the `paving = ON` or `OFF` key at the top of the
-`INTERFACE_BOUNDARIES` block (default `ON`). It sets `interfacePaving` of the model (`SMModel`).
-The same key in the `OUTER_BOUNDARY` and `INNER_BOUNDARIES` blocks sets `outerPaving` and
-`innerPaving`, see [Paving the outer and inner boundaries](#paving-the-outer-and-inner-boundaries).
-The remaining settings are in `ProgramGlobals.f90` only, not in the control file:
+All chains are paved. The settings are in `ProgramGlobals.f90` only:
 
 | Setting | Default | Meaning |
 |---|---|---|
+| `pavingEnabled` | true | developer switch: off, every chain uses its fallback. The test suite meshes the control files listed in `Benchmarks/BenchmarkFallbackFiles.txt` a second time with it off to test the fallbacks |
 | `paveBandWidth` | 1.5 | width of the band on each side of the curve, in local element sizes |
 | `paveWedgeAngle` | 120° | below this angle, a curve node gets one element |
 | `paveFanAngle` | 240° | above this angle, a curve node gets three elements |
 | `paveFan4Angle` | 300° | above this angle, a curve node gets four elements |
-| `paveRowGrowth` | 1.4 | with `paving = GRADED`, the height of the second row relative to the first |
-| `paveGradedBandFactor` | 11 | with `paving = GRADED`, the band of a boundary is this many times wider |
 | `paveMaxTurn` | 30° | the most turning of the curve along one element |
 | `paveBoundaryMaxTurn` | 30° | the same for the outer and inner boundaries |
 | `paveBoundaryMinSizeFraction` | 0.6 | the turning limit of a boundary does not make elements smaller than this fraction of the quadtree size |
+| `innerBoundaryCellSizeFactor` | 1.5 | the quadtree cells along an inner boundary are at most this factor times its smaller extent divided by `minNumberOfElementsInsideArea`, see [the background grid along inner boundaries](#the-background-grid-along-inner-boundaries) |
 | `paveSamplesPerCurve` | 0 | samples of each curve; 0 chooses them from the number of curves in the chain |
 
 ## Fallback for outer and inner boundaries: projection
@@ -612,13 +585,14 @@ For an outer or inner boundary that is not paved, `GenerateBoundaryElements`
 curve. Each ragged edge gets a new node on the curve, at the location found for its nodes in
 [step 4](#moving-the-nodes-onto-the-curve), and the edge and its image on the curve span a new
 element. At a joint of the chain, a template for the joint type (see the table in
-[Assumptions](#assumptions)) makes the elements at the corner instead. The size and spacing of the
-elements along the curve therefore come from the background grid.
+[Assumptions](#assumptions)) makes the elements at the corner instead. The spacing of the
+elements along the curve is therefore that of the background grid at the curve, which the sizer
+refined toward it (see [Sizing](#sizing)).
 
 ## Fallback for interfaces: moving grid nodes onto the curve
 
-This is the strategy for an interface chain that is not paved, either because paving failed for it or
-because paving is switched off with `paving = OFF`. The [preparation](#preparing-the-curves) has
+This is the strategy for an interface chain that is not paved, because paving failed for it (or
+`pavingEnabled` is off). The [preparation](#preparing-the-curves) has
 already chosen a closed path of edges of the background grid along the curve, moved its nodes
 **onto** the curve and pinned the joints. Instead of new elements, the fallback keeps that path:
 
