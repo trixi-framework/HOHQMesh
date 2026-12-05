@@ -6,10 +6,8 @@ Benchmarks/ControlFiles/HalfCircleArc.control
 Benchmarks/ControlFiles/Circles3.control             
 Benchmarks/ControlFiles/AllFeatures.control          
 Benchmarks/ControlFiles/IceCreamConeWHole.control          
-Benchmarks/ControlFiles/IceCreamConeWHoleNoPaving.control
 Benchmarks/ControlFiles/IceCreamConeCommented.control          
 Benchmarks/ControlFiles/Segmented.control            
-Benchmarks/ControlFiles/SegmentedNoPaving.control
 Benchmarks/ControlFiles/GingerbreadManGeometry.control
 Benchmarks/ControlFiles/sigmoidScale.control         
 Benchmarks/ControlFiles/HalfCircle3DRot.control      
@@ -22,7 +20,6 @@ Benchmarks/ControlFiles/SeaMountCubic.control
 Benchmarks/ControlFiles/Box3D.control
 Benchmarks/ControlFiles/Box3DRotated.control
 Benchmarks/ControlFiles/BoneAndMarrow.control
-Benchmarks/ControlFiles/BoneAndMarrowNoPaving.control
 Benchmarks/ControlFiles/PacMan.control
 Benchmarks/ControlFiles/RotatedEllipseWithSubregions.control
 Benchmarks/ControlFiles/BlobAdapt.control

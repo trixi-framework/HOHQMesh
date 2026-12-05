@@ -195,15 +195,17 @@
       DEALLOCATE(optDataA)
 !
 !     ------------------------------------------------------------
-!     The meshing tests. Those in FallbackBenchmarkFiles.txt (if it
-!     exists) test the fallbacks for paving: they are meshed with
-!     paving switched off (pavingEnabled).
+!     The meshing tests. The control files listed in
+!     BenchmarkFallbackFiles.txt (if it exists) are meshed a second
+!     time with paving switched off (pavingEnabled), to test the
+!     fallbacks for paving, against their own benchmark data
+!     (fallbackFileName of the test file name).
 !     ------------------------------------------------------------
 !
       CALL AddControlFileTests(testSuite, pathToTestFiles, "Benchmarks/BenchmarkFiles.txt", &
                                required = .TRUE., withoutPaving = .FALSE.)
       IF(ReturnOnFatalError()) RETURN
-      CALL AddControlFileTests(testSuite, pathToTestFiles, "Benchmarks/FallbackBenchmarkFiles.txt", &
+      CALL AddControlFileTests(testSuite, pathToTestFiles, FALLBACK_BENCHMARK_LIST, &
                                required = .FALSE., withoutPaving = .TRUE.)
 !
 !     -------------
@@ -326,10 +328,10 @@
       IMPLICIT NONE
 !
 !     ------------------------------------------------------------
-!     True if controlFileName is listed in
-!     Benchmarks/FallbackBenchmarkFiles.txt (relative to the current
-!     directory, like controlFileName). -generateTest then meshes it
-!     with paving switched off, as the test suite does.
+!     True if controlFileName is listed in FALLBACK_BENCHMARK_LIST
+!     (relative to the current directory, like controlFileName).
+!     -generateTest then also meshes it with paving switched off, as
+!     the test suite does.
 !     ------------------------------------------------------------
 !
       CHARACTER(LEN=*) :: controlFileName
@@ -343,13 +345,13 @@
       LOGICAL                                 :: exst
 
       isFallbackBenchmark = .FALSE.
-      INQUIRE( FILE = "Benchmarks/FallbackBenchmarkFiles.txt", EXIST = exst )
+      INQUIRE( FILE = FALLBACK_BENCHMARK_LIST, EXIST = exst )
       IF ( .NOT. exst )     RETURN
 
       fileName = ADJUSTL(controlFileName)
       IF ( fileName(1:2) == "./" )     fileName = fileName(3:)
 
-      OPEN(NEWUNIT = fUnit, FILE = "Benchmarks/FallbackBenchmarkFiles.txt")
+      OPEN(NEWUNIT = fUnit, FILE = FALLBACK_BENCHMARK_LIST)
       DO
          READ(fUnit, FMT = "(A)", IOSTAT = ios) str
          IF ( ios /= 0 )     EXIT
@@ -371,7 +373,9 @@
 !     ------------------------------------------------------------
 !     A meshing test with paving switched off for all chains, which
 !     tests the fallbacks: projection for the outer and inner
-!     boundaries and moving grid nodes onto interface curves
+!     boundaries and moving grid nodes onto interface curves. With
+!     paving off, testWithControlfile adds FALLBACK_FILE_SUFFIX to
+!     the names of the output and benchmark data files.
 !     ------------------------------------------------------------
 !
       CHARACTER(LEN=1), POINTER, OPTIONAL :: optData(:)
@@ -412,6 +416,7 @@
 !////////////////////////////////////////////////////////////////////////
 !
    SUBROUTINE testWithControlfile(optData)
+      USE ProgramGlobals, ONLY: pavingEnabled
       IMPLICIT NONE
 !
 !     ---------
@@ -460,6 +465,9 @@
       paramsDict          => valueDictionaryFromObject(obj)
       testResultsLocation =  paramsDict % stringValueForKey(key = "test file name", &
                                                             requestedLength = DEFAULT_FILE_PATH_LENGTH)
+      IF ( .NOT. pavingEnabled .AND. testResultsLocation /= "" )     THEN
+         testResultsLocation = fallbackFileName(testResultsLocation)
+      END IF
 !
 !     ------------------
 !     Generate the Mesh
@@ -479,6 +487,7 @@
          CALL ConvertToPath(path)
       END IF
       CALL AddPathToProjectFiles(self = project,path = path)
+      IF ( .NOT. pavingEnabled )     CALL AddFallbackSuffixToProjectFiles(project)
 !
 !     --------------
 !     Output results

@@ -93,6 +93,9 @@
 !     Private data types
 !     ------------------
 !
+      CHARACTER(LEN=*), PARAMETER :: FALLBACK_FILE_SUFFIX = "NoPaving" ! See AddFallbackSuffixToProjectFiles
+      CHARACTER(LEN=*), PARAMETER :: FALLBACK_BENCHMARK_LIST = "Benchmarks/BenchmarkFallbackFiles.txt"
+!
       TYPE RunParameters
          CHARACTER(LEN=DEFAULT_FILE_PATH_LENGTH) :: MeshFileName
          CHARACTER(LEN=DEFAULT_FILE_PATH_LENGTH) :: plotFileName
@@ -2131,6 +2134,62 @@
          END IF
 
       END SUBROUTINE AddPathToProjectFiles
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      SUBROUTINE AddFallbackSuffixToProjectFiles(self)
+         IMPLICIT NONE
+!
+!        ------------------------------------------------------------
+!        A benchmark listed in Benchmarks/BenchmarkFallbackFiles.txt is
+!        also meshed with paving switched off, to test the fallbacks.
+!        That run writes its mesh, plot and stats files under the
+!        names of the control file with FALLBACK_FILE_SUFFIX added
+!        (fallbackFileName), so it does not overwrite the paved run.
+!        ------------------------------------------------------------
+!
+         CLASS(MeshProject)                      :: self
+         CHARACTER(LEN=DEFAULT_FILE_PATH_LENGTH) :: str
+
+         str = self % runParams % MeshFileName
+         CALL toLower(str)
+         IF(str /= "none") self % runParams % MeshFileName = fallbackFileName(self % runParams % MeshFileName)
+
+         str = self % runParams % plotFileName
+         CALL toLower(str)
+         IF(str /= "none") self % runParams % plotFileName = fallbackFileName(self % runParams % plotFileName)
+
+         str = self % runParams % statsFileName
+         CALL toLower(str)
+         IF(str /= "none") self % runParams % statsFileName = fallbackFileName(self % runParams % statsFileName)
+
+      END SUBROUTINE AddFallbackSuffixToProjectFiles
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      FUNCTION fallbackFileName(fileName) RESULT(newName)
+         IMPLICIT NONE
+!
+!        ------------------------------------------------------------
+!        fileName with FALLBACK_FILE_SUFFIX inserted before the
+!        extension of its last path component, e.g.
+!        Benchmarks/BenchmarkData/Segmented.txt ->
+!        Benchmarks/BenchmarkData/SegmentedNoPaving.txt
+!        ------------------------------------------------------------
+!
+         CHARACTER(LEN=*)                        :: fileName
+         CHARACTER(LEN=DEFAULT_FILE_PATH_LENGTH) :: newName
+         INTEGER                                 :: dot, slash
+
+         slash = INDEX(fileName, "/", BACK = .TRUE.)
+         dot   = INDEX(fileName, ".", BACK = .TRUE.)
+         IF ( dot > slash + 1 )     THEN
+            newName = fileName(1:dot-1) // FALLBACK_FILE_SUFFIX // fileName(dot:LEN_TRIM(fileName))
+         ELSE
+            newName = TRIM(fileName) // FALLBACK_FILE_SUFFIX
+         END IF
+
+      END FUNCTION fallbackFileName
 
    END MODULE MeshProjectClass
 

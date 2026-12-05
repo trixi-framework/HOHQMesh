@@ -484,7 +484,7 @@ All chains are paved. The settings are in `ProgramGlobals.f90` only:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `pavingEnabled` | true | developer switch: off, every chain uses its fallback. The test suite meshes the control files listed in `Benchmarks/FallbackBenchmarkFiles.txt` with it off to test the fallbacks |
+| `pavingEnabled` | true | developer switch: off, every chain uses its fallback. The test suite meshes the control files listed in `Benchmarks/BenchmarkFallbackFiles.txt` a second time with it off to test the fallbacks |
 | `paveBandWidth` | 1.5 | width of the band on each side of the curve, in local element sizes |
 | `paveWedgeAngle` | 120° | below this angle, a curve node gets one element |
 | `paveFanAngle` | 240° | above this angle, a curve node gets three elements |
