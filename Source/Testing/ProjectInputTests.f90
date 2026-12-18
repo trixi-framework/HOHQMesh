@@ -373,6 +373,41 @@
                    "\begin{CRACK_BOUNDARIES}", crackChainText("cut", "[-4.5,0.1,0.0]", "[4.5,-0.2,0.0]"), &
                    "\end{CRACK_BOUNDARIES}", "\end{MODEL}"]],                                      &
                  WARNING_ERROR_EXCEPTION, "A crack reaches the outer boundary, so the outer boundary is not optimized")
+!
+!        ---------------------------------------------------------------
+!        Cracks cannot yet touch inner or interface boundaries. The
+!        message names the crack, or for a crack that reaches the outer
+!        boundary, says that it may be the cause
+!        ---------------------------------------------------------------
+!
+         CALL CheckProjectInput("Free crack that touches an inner boundary",                        &
+                 [controlInputText([runParametersText("ISM"), backgroundGridText()]),               &
+                  modelText([chainText("hole", circleText("hole", "[0.0,0.0,0.0]", "1.0"))], none,   &
+                            [CHARACTER(LEN=LL) :: "\begin{CRACK_BOUNDARIES}",                     &
+                             crackChainText("slit", "[0.8,0.0,0.0]", "[2.5,0.3,0.0]"),              &
+                             "\end{CRACK_BOUNDARIES}"])],                                         &
+                 FATAL_ERROR_EXCEPTION, "The crack slit touches or crosses the inner boundary hole")
+         CALL CheckProjectInput("Free crack that touches an interface boundary",                    &
+                 [controlInputText([runParametersText("ISM"), backgroundGridText()]),               &
+                  modelText(none, [chainText("ring", circleText("ring", "[0.0,0.0,0.0]", "1.0"))],   &
+                            [CHARACTER(LEN=LL) :: "\begin{CRACK_BOUNDARIES}",                     &
+                             crackChainText("slit", "[0.8,0.0,0.0]", "[2.5,0.3,0.0]"),              &
+                             "\end{CRACK_BOUNDARIES}"])],                                         &
+                 FATAL_ERROR_EXCEPTION, "The crack slit touches or crosses the interface boundary ring")
+         CALL CheckProjectInput("Edge crack that touches an inner boundary",                        &
+                 [controlInputText([runParametersText("ISM"), backgroundGridText()]),               &
+                  modelText([chainText("hole", circleText("hole", "[0.0,0.0,0.0]", "1.0"))], none,   &
+                            [CHARACTER(LEN=LL) :: "\begin{CRACK_BOUNDARIES}",                     &
+                             crackChainText("edge", "[4.5,0.1,0.0]", "[0.5,0.0,0.0]"),              &
+                             "\end{CRACK_BOUNDARIES}"])],                                         &
+                 FATAL_ERROR_EXCEPTION, "or with a crack that reaches it")
+         CALL CheckProjectInput("Edge crack that touches an interface boundary",                    &
+                 [controlInputText([runParametersText("ISM"), backgroundGridText()]),               &
+                  modelText(none, [chainText("ring", circleText("ring", "[0.0,0.0,0.0]", "1.0"))],   &
+                            [CHARACTER(LEN=LL) :: "\begin{CRACK_BOUNDARIES}",                     &
+                             crackChainText("edge", "[4.5,0.1,0.0]", "[0.5,0.0,0.0]"),              &
+                             "\end{CRACK_BOUNDARIES}"])],                                         &
+                 FATAL_ERROR_EXCEPTION, "The interface boundary ring touches or crosses the outer boundary")
 
       END SUBROUTINE ProjectInputErrorTests
 !

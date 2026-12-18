@@ -35,17 +35,18 @@
 !////////////////////////////////////////////////////////////////////////
       Module RemeshTestsModule
       USE SMConstants
-      USE ProgramGlobals         , ONLY : A_OK_ERROR_CODE, L2_NORM
+      USE ProgramGlobals         , ONLY : A_OK_ERROR_CODE, L2_NORM, H1_NORM, NONE
       USE FTAssertions
       USE FTObjectClass
       USE FTValueDictionaryClass
       USE SharedExceptionManagerModule
       USE ErrorTypesModule
       USE SMChainedCurveClass
+      USE MultiSegmentCurveClass
       USE MeshProjectClass
-      USE MeshGenerationMethods  , ONLY : GenerateAQuadMesh, ComputeBoundaryApproximations
+      USE MeshGenerationMethods  , ONLY : GenerateAQuadMesh, GenerateQuadMesh, ComputeBoundaryApproximations
       USE BoundaryErrorModule    , ONLY : ComputeBoundaryErrors
-      USE ControlInputTestsModule, ONLY : ClearExceptions
+      USE ControlInputTestsModule, ONLY : ClearExceptions, raised
       USE ProjectInputTestsModule, ONLY : BuildProjectFromText, controlInputText, runParametersText, &
                                           backgroundGridText, chainText
       IMPLICIT NONE
@@ -270,5 +271,152 @@
          CALL ClearExceptions
 
       END SUBROUTINE RemeshForAccuracyTests
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      FUNCTION freeCrackModelText( ) RESULT(text)
+!
+!     ---------------------------------------------------------------
+!     A curved crack, an arc of radius 1.5 from 20 to 160 degrees,
+!     free inside the circle of radius 4. It is optimized in the H1
+!     norm with C2 continuity
+!     ---------------------------------------------------------------
+!
+         IMPLICIT NONE
+         CHARACTER(LEN=LL), ALLOCATABLE :: text(:)
+
+         text = [CHARACTER(LEN=LL) :: "\begin{MODEL}", "\begin{OUTER_BOUNDARY}",                        &
+                                      "\begin{CIRCULAR_ARC}", "name = outer", "units = degrees",         &
+                                      "center = [0.0,0.0,0.0]", "radius = 4.0", "start angle = 0.0",     &
+                                      "end angle = 360.0", "\end{CIRCULAR_ARC}", "\end{OUTER_BOUNDARY}", &
+                                      "\begin{CRACK_BOUNDARIES}"]
+         text = [CHARACTER(LEN=LL) :: text,                                                             &
+                 chainText("arc", [CHARACTER(LEN=LL) ::                                                 &
+                           "optimize = H1Norm", "continuity = 2", "tolerance = 1.0e-3",    &
+                           "\begin{CIRCULAR_ARC}", "name = arc", "units = degrees",                      &
+                           "center = [0.0,0.0,0.0]", "radius = 1.5", "start angle = 20.0",               &
+                           "end angle = 160.0", "\end{CIRCULAR_ARC}"]),                                  &
+                 "\end{CRACK_BOUNDARIES}", "\end{MODEL}"]
+      END FUNCTION freeCrackModelText
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      REAL(KIND=RP) FUNCTION maxDerivativeJump( project, chain )
+!
+!     ---------------------------------------------------------------
+!     The largest jump of dx/dt between neighboring segments of the
+!     boundary curve of a chain, relative to the size of dx/dt, at the
+!     joints that are not breaks of the chain. The segments are
+!     Legendre or Lagrange polynomials in s on [-1,1], so dx/dt is
+!     dx/ds*2/(segment length in t)
+!     ---------------------------------------------------------------
+!
+         IMPLICIT NONE
+         CLASS(MeshProject)   , POINTER :: project
+         CLASS(SMChainedCurve), POINTER :: chain
+
+         CLASS(FTObject)         , POINTER :: obj
+         CLASS(MultiSegmentCurve), POINTER :: curve
+         REAL(KIND=RP)                     :: t, dLeft(3), dRight(3)
+         INTEGER                           :: k
+
+         maxDerivativeJump = 0.0_RP
+         obj => project % boundaryPolynomialsArray % objectAtIndex(chain % id())
+         CALL castObjToMultiSegmentCurve(obj, curve)
+         DO k = 1, curve % nSegments - 1
+            t = curve % cuts(k)
+            IF ( MINVAL(ABS(chain % breaks - t)) < 1.0e-12_RP )     CYCLE
+            dLeft  = curve % derivativeInSegment(t, k  )*2.0_RP/(curve % cuts(k)   - curve % cuts(k-1))
+            dRight = curve % derivativeInSegment(t, k+1)*2.0_RP/(curve % cuts(k+1) - curve % cuts(k))
+            maxDerivativeJump = MAX(maxDerivativeJump, NORM2(dLeft - dRight)/MAX(NORM2(dLeft), NORM2(dRight)))
+         END DO
+      END FUNCTION maxDerivativeJump
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      SUBROUTINE FreeCrackOptimizationTests(optData)
+!
+!     ---------------------------------------------------------------
+!     A crack that does not reach the outer boundary can be optimized.
+!     The cracks are read as open chains, and the closed chain around
+!     them, which is the boundary that is meshed, takes the optimize,
+!     continuity and tolerance of its first crack, with a break at
+!     each of its pieces (SMModel, ConstructCrackNetworks). The mesh
+!     meets the tolerance, and the boundary curve along each face of
+!     the crack is smooth at the element joints (jump of dx/dt about
+!     1e-16), which the plain interpolant of the same mesh is not
+!     (about 1e-5)
+!     ---------------------------------------------------------------
+!
+         IMPLICIT NONE
+         CHARACTER(LEN=1), POINTER, OPTIONAL :: optData(:)  ! Required by the test suite interface; unused
+
+         TYPE (FTValueDictionary), POINTER :: controlDict
+         CLASS(MeshProject)      , POINTER :: project
+         CLASS(SMChainedCurve)   , POINTER :: arc
+         INTEGER                           :: errorCode
+         REAL(KIND=RP)                     :: optimizedRatio, optimizedJump, plainJump
+
+         CALL ClearExceptions
+         CALL BuildProjectFromText([controlInputText([runParametersText("ISM"), backgroundGridText()]), &
+                                    freeCrackModelText()], controlDict, project)
+         CALL FTAssert(test = .NOT.catch(FATAL_ERROR_EXCEPTION), msg = "The free crack model is read")
+         CALL FTAssert(test = .NOT.raised(WARNING_ERROR_EXCEPTION, "is not optimized"), &
+                       msg  = "A free crack is optimized without a warning")
+         arc => modelChain(project, "arc")
+         CALL FTAssert(test = ASSOCIATED(arc), msg = "The chain around the free crack is found")
+         IF ( .NOT.ASSOCIATED(arc) )     THEN
+            CALL releaseMeshProject(project)
+            CALL releaseFTValueDictionary(controlDict)
+            CALL ClearExceptions
+            RETURN
+         END IF
+!
+!        ------------------------------------------------------------
+!        The closed chain around the crack has its two faces as pieces
+!        ------------------------------------------------------------
+!
+         CALL FTAssertEqual(expectedValue = H1_NORM, actualValue = arc % optimization, &
+                            msg = "The chain around the crack takes the crack's optimize key")
+         CALL FTAssertEqual(expectedValue = 2, actualValue = arc % continuity, &
+                            msg = "The chain around the crack takes the crack's continuity")
+         CALL FTAssertEqual(expectedValue = 1.0e-3_RP, actualValue = arc % tolerance, relTol = 1.0e-12_RP, &
+                            msg = "The chain around the crack takes the crack's tolerance")
+         CALL FTAssertEqual(expectedValue = 2, actualValue = arc % COUNT(), &
+                            msg = "The chain around the crack is made of its two faces")
+         CALL FTAssert(test = ALLOCATED(arc % breaks), msg = "The chain around the crack has breaks")
+         IF ( ALLOCATED(arc % breaks) )     THEN
+            CALL FTAssertEqual(expectedValue = 3, actualValue = SIZE(arc % breaks), &
+                               msg = "The chain around the crack breaks at each face")
+         END IF
+!
+!        ------------------------------------------------------------
+!        Mesh as HOHQMesh does, then fit the same mesh without
+!        optimization
+!        ------------------------------------------------------------
+!
+         errorCode = A_OK_ERROR_CODE
+         CALL GenerateQuadMesh(project, errorCode)
+         CALL FTAssertEqual(expectedValue = A_OK_ERROR_CODE, actualValue = errorCode, &
+                            msg = "The mesh with the optimized free crack is generated")
+         optimizedRatio = errorRatio(project, arc)
+         CALL FTAssert(test = optimizedRatio <= 1.0_RP, &
+                       msg = "The optimized free crack meets its H1 tolerance")
+         optimizedJump = maxDerivativeJump(project, arc)
+         CALL FTAssert(test = optimizedJump < 1.0e-10_RP, &
+                       msg = "The optimized boundary curve of the crack has a continuous derivative")
+
+         arc % optimization = NONE
+         CALL ResetProjectBoundaryObjects(project)
+         CALL ComputeBoundaryApproximations(project)
+         plainJump = maxDerivativeJump(project, arc)
+         CALL FTAssert(test = plainJump > 1.0e-8_RP, &
+                       msg = "Without optimization the derivative jumps at the joints")
+
+         CALL releaseMeshProject(project)
+         CALL releaseFTValueDictionary(controlDict)
+         CALL ClearExceptions
+
+      END SUBROUTINE FreeCrackOptimizationTests
 
       END Module RemeshTestsModule

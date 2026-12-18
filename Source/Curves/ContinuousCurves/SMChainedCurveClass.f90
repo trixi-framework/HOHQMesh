@@ -171,6 +171,8 @@
          self % materialName          = ""
          self % materialID            = 0
          self % optimization          = NONE
+         self % continuity            = 0
+         self % tolerance             = 0.0_RP
          self % isCrack               = .FALSE.
          self % isRegion              = .FALSE.
 

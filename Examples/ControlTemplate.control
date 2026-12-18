@@ -233,7 +233,7 @@
 %
        \end{CHAIN}
 %
-%      Add as many chains as inner boundaries
+%      Add as many chains as interface boundaries
 %
     \end{INTERFACE_BOUNDARIES}
 %
@@ -252,16 +252,16 @@
 %
        \end{CHAIN}
 
-%      Boundary optimized curve possible
-%      provided the crack does not intersect any
-%      other curve.
+%      Boundary optimized crack, possible
+%      provided the crack does not reach the
+%      OUTER_BOUNDARY. Cracks that meet should
+%      use the same optimization settings.
 %
        \begin{CHAIN}
           name =
           optimize =
           tolerance =
           continuity =
-          connect =
 %
 %	  Add curves as in outer boundary
 %
