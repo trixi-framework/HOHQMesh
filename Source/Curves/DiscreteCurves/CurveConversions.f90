@@ -73,6 +73,13 @@
          
          ALLOCATE(segmentedChain)
          CALL segmentedChain % initwithNameAndID(chain % curveName(),id)
+         segmentedChain % isCrack  = chain % isCrack
+         segmentedChain % isRegion = chain % isRegion
+         IF ( chain % isCrack )     THEN
+            segmentedChain % crackPiece    = chain % crackPiece
+            segmentedChain % crackMirror   = chain % crackMirror
+            segmentedChain % crackJunction = chain % crackJunction
+         END IF
          
          DO k = 1, chain % COUNT()
             cCurve => chain % curveAtIndex(k)

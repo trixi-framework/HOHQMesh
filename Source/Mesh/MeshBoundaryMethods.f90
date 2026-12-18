@@ -79,8 +79,10 @@
 !        Outer boundary
 !        --------------
 !
+         numberOfMeshRegions = 1
          IF( ASSOCIATED( sizer % outerBoundary ) )     THEN
-            outerBoundaryCurve => allocateAndInitSegmentedCurveFromSegmentedChain(sizer % outerBoundary)
+            outerBoundaryCurve   => allocateAndInitSegmentedCurveFromSegmentedChain(sizer % outerBoundary)
+            outerBoundaryIsCrack =  sizer % outerBoundary % isCrack
          END IF
 !
 !        ----------------------------
@@ -90,6 +92,8 @@
          IF( ASSOCIATED(sizer % innerBoundariesList) )     THEN
             N = sizer % noOfInnerBoundaries
             ALLOCATE( interiorCurves(N) )
+            IF ( ALLOCATED(interiorCurveIsRegion) )     DEALLOCATE(interiorCurveIsRegion)
+            ALLOCATE( interiorCurveIsRegion(N) )
 
             ALLOCATE(iterator)
             CALL iterator % initwithFTLinkedListClass( sizer % innerBoundariesList)
@@ -100,6 +104,8 @@
                obj => iterator % object()
                CALL castToChainedSegmentedCurve(obj,chain)
                interiorCurves(k) % curveArray => allocateAndInitSegmentedCurveFromSegmentedChain(chain)
+               interiorCurveIsRegion(k)       =  chain % isRegion
+               IF ( chain % isRegion )     numberOfMeshRegions = numberOfMeshRegions + 1
                CALL iterator % moveToNext()
             END DO
             CALL releaseFTLinkedListIterator(iterator)
@@ -147,6 +153,7 @@
                CALL release(obj)
             END DO
             DEALLOCATE( interiorCurves )
+            IF ( ALLOCATED(interiorCurveIsRegion) )     DEALLOCATE(interiorCurveIsRegion)
          END IF
 
          IF( ASSOCIATED(interfaceCurves) )     THEN
@@ -2153,7 +2160,11 @@
 !     The inner boundary curves must lie inside the outer boundary
 !     curve, and outside of each other. Throw a fatal exception for
 !     the first pair of curves that cross, or where one curve lies
-!     inside of the other.
+!     inside of the other. The chains around parts of the domain cut
+!     off by cracks share their crack faces with the others, and are
+!     made that way. Cracks cannot yet touch inner or interface
+!     boundaries, so a chain with crack faces (isCrack) must not cross
+!     an inner or interface boundary, and the message names the crack.
 !     ---------------------------------------------------------------
 !
          IMPLICIT NONE
@@ -2170,9 +2181,16 @@
 !
          INTEGER                               :: k, j
          CLASS(SegmentedCurveArray) , POINTER  :: curveArrayA, curveArrayB
-         CHARACTER(LEN=STRING_CONSTANT_LENGTH) :: msg
+         CHARACTER(LEN=ERROR_EXCEPTION_MSG_LENGTH):: msg
+         LOGICAL                               :: isInPart
+         LOGICAL                  , ALLOCATABLE :: innerIsCrack(:), interfaceIsCrack(:)
+         CHARACTER(LEN=CHAINED_SEGMENTED_CURVE_NAME_LENGTH), ALLOCATABLE :: innerNames(:), interfaceNames(:)
+         CHARACTER(LEN=*), PARAMETER           :: CRACK_LIMITATION = &
+                                                  ". Cracks cannot yet touch inner or interface boundaries"
 
          CALL generateTemporaryBoundaryArrays( sizer )
+         CALL GetChainNamesAndCrackFlags(sizer % innerBoundariesList    , innerNames    , innerIsCrack)
+         CALL GetChainNamesAndCrackFlags(sizer % interfaceBoundariesList, interfaceNames, interfaceIsCrack)
 !
 !        -----------------------------------------------------------------
 !        Each interior curve must not cross the exterior curve and must be
@@ -2184,12 +2202,31 @@
 
                DO k = 1, SIZE(interiorCurves)
                   curveArrayB => interiorCurves(k) % curveArray
+                  IF ( interiorCurveIsRegion(k) )     CYCLE ! Part of the domain cut off by cracks
 
                   msg = ""
                   IF ( TwoCurvesIntersect(outerBoundaryCurve, curveArrayB) )     THEN
                      WRITE(msg,'(A,I0,A)') "Interior curve ", k, " overlaps with exterior curve"
+                     IF ( outerBoundaryIsCrack )     THEN
+                        msg = TRIM(msg) // " or with a crack that reaches it" // CRACK_LIMITATION
+                     END IF
                   ELSE IF ( .NOT.curveIsInside(curveArrayB, outerBoundaryCurve) )     THEN
-                     WRITE(msg,'(A,I0,A)') "Interior curve ", k, " is outside of the exterior curve"
+!
+!                    Or inside one of the other parts of the domain cut off by cracks
+!
+                     isInPart = .FALSE.
+                     DO j = 1, SIZE(interiorCurves)
+                        IF ( .NOT.interiorCurveIsRegion(j) )     CYCLE
+                        IF ( TwoCurvesIntersect(interiorCurves(j) % curveArray, curveArrayB) )     THEN
+                           WRITE(msg,'(A,I0,A)') "Interior curve ", k, " overlaps with exterior curve"
+                           msg = TRIM(msg) // " or with a crack that reaches it" // CRACK_LIMITATION
+                           EXIT
+                        END IF
+                        IF ( curveIsInside(curveArrayB, interiorCurves(j) % curveArray) )     isInPart = .TRUE.
+                     END DO
+                     IF ( .NOT.isInPart .AND. LEN_TRIM(msg) == 0 )     THEN
+                        WRITE(msg,'(A,I0,A)') "Interior curve ", k, " is outside of the exterior curve"
+                     END IF
                   END IF
 
                   IF ( LEN_TRIM(msg) > 0 )     THEN
@@ -2213,14 +2250,24 @@
          IF( ASSOCIATED( interiorCurves ) )    THEN
             DO k = 1, SIZE(interiorCurves)
                curveArrayA => interiorCurves(k) % curveArray
+               IF ( interiorCurveIsRegion(k) )     CYCLE
 
                DO j = k+1, SIZE(interiorCurves)
 
                   curveArrayB => interiorCurves(j) % curveArray
+                  IF ( interiorCurveIsRegion(j) )     CYCLE
 
                   msg = ""
                   IF ( TwoCurvesIntersect(curveArrayA, curveArrayB) )     THEN
-                     WRITE(msg,'(A,I0,A,I0,A)') "Interior curves ", k, " and ", j, " overlap"
+                     IF ( innerIsCrack(k) )     THEN
+                        msg = "The crack " // TRIM(innerNames(k)) // " touches or crosses the inner boundary " // &
+                              TRIM(innerNames(j)) // CRACK_LIMITATION
+                     ELSE IF ( innerIsCrack(j) )     THEN
+                        msg = "The crack " // TRIM(innerNames(j)) // " touches or crosses the inner boundary " // &
+                              TRIM(innerNames(k)) // CRACK_LIMITATION
+                     ELSE
+                        WRITE(msg,'(A,I0,A,I0,A)') "Interior curves ", k, " and ", j, " overlap"
+                     END IF
                   ELSE IF ( curveIsInside(curveArrayB, curveArrayA) )     THEN
                      WRITE(msg,'(A,I0,A,I0)') "Interior curve ", j, " is inside of interior curve ", k
                   ELSE IF ( curveIsInside(curveArrayA, curveArrayB) )     THEN
@@ -2238,10 +2285,98 @@
                END DO
             END DO
          END IF
+!
+!        ---------------------------------------------------------------
+!        No chain with crack faces, a free crack, a part of the domain
+!        cut off by cracks or the outer boundary that a crack reaches,
+!        may cross an interface boundary
+!        ---------------------------------------------------------------
+!
+         IF( ASSOCIATED( interfaceCurves ) )    THEN
+            DO j = 1, SIZE(interfaceCurves)
+               curveArrayB => interfaceCurves(j) % curveArray
+               msg         = ""
+
+               IF ( ASSOCIATED( outerBoundaryCurve ) )     THEN
+                  IF ( outerBoundaryIsCrack )     THEN
+                     IF ( TwoCurvesIntersect(outerBoundaryCurve, curveArrayB) )     THEN
+                        msg = "The interface boundary " // TRIM(interfaceNames(j)) // &
+                              " touches or crosses the outer boundary or a crack that reaches it" // CRACK_LIMITATION
+                     END IF
+                  END IF
+               END IF
+
+               IF ( ASSOCIATED( interiorCurves ) .AND. LEN_TRIM(msg) == 0 )     THEN
+                  DO k = 1, SIZE(interiorCurves)
+                     IF ( .NOT.innerIsCrack(k) )     CYCLE
+                     IF ( TwoCurvesIntersect(interiorCurves(k) % curveArray, curveArrayB) )     THEN
+                        IF ( interiorCurveIsRegion(k) )     THEN
+                           msg = "The interface boundary " // TRIM(interfaceNames(j)) // &
+                                 " touches or crosses the outer boundary or a crack that reaches it" // CRACK_LIMITATION
+                        ELSE
+                           msg = "The crack " // TRIM(innerNames(k)) // " touches or crosses the interface boundary " // &
+                                 TRIM(interfaceNames(j)) // CRACK_LIMITATION
+                        END IF
+                        EXIT
+                     END IF
+                  END DO
+               END IF
+
+               IF ( LEN_TRIM(msg) > 0 )     THEN
+                  CALL ThrowErrorExceptionOfType(poster = "CheckForBoundaryIntersections", &
+                                                 msg    = msg,                             &
+                                                 typ    = FT_ERROR_FATAL)
+                  CALL destroyTemporaryBoundaryArrays
+                  RETURN
+               END IF
+            END DO
+         END IF
 
          CALL destroyTemporaryBoundaryArrays
 
       END SUBROUTINE CheckForBoundaryIntersections
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      SUBROUTINE GetChainNamesAndCrackFlags( list, names, isCrack )
+!
+!     --------------------------------------------------------------
+!     The names and isCrack flags of the segmented chains of a list,
+!     in the order of the list, which is the order of the temporary
+!     boundary arrays. Without a list, the arrays are empty.
+!     --------------------------------------------------------------
+!
+         IMPLICIT NONE
+         CLASS(FTLinkedList), POINTER                                     :: list
+         CHARACTER(LEN=CHAINED_SEGMENTED_CURVE_NAME_LENGTH), ALLOCATABLE :: names(:)
+         LOGICAL                                         , ALLOCATABLE :: isCrack(:)
+
+         TYPE (FTLinkedListIterator), POINTER :: iterator
+         CLASS(ChainedSegmentedCurve), POINTER :: chain
+         CLASS(FTObject)            , POINTER :: obj
+         INTEGER                              :: k
+
+         IF ( .NOT.ASSOCIATED(list) )     THEN
+            ALLOCATE( names(0), isCrack(0) )
+            RETURN
+         END IF
+
+         ALLOCATE( names(list % COUNT()), isCrack(list % COUNT()) )
+         ALLOCATE(iterator)
+         CALL iterator % initwithFTLinkedListClass(list)
+         CALL iterator % setToStart()
+         k = 0
+         DO WHILE( .NOT.iterator % isAtEnd() )
+            k   =  k + 1
+            obj => iterator % object()
+            CALL castToChainedSegmentedCurve(obj, chain)
+            names(k)   = chain % curveName
+            isCrack(k) = chain % isCrack
+            CALL iterator % moveToNext()
+         END DO
+         CALL releaseFTLinkedListIterator(iterator)
+
+      END SUBROUTINE GetChainNamesAndCrackFlags
 !
 !////////////////////////////////////////////////////////////////////////
 !

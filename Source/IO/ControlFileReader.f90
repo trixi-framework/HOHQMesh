@@ -54,6 +54,7 @@
 !         TYPE
 !         OUTER_BOUNDARY
 !         INNER_BOUNDARIES
+!         CRACK_BOUNDARIES
 !         SWEEP_CURVE
 !         SWEEP_SCALE_FACTOR
 !         TOPOGRAPHY
@@ -72,6 +73,8 @@
 !         TYPE
 !         LIST
 !            The list contains CHAIN dictionaries
+!
+!      The CRACK_BOUNDARIES dictionary is like INNER_BOUNDARIES
 !      
 !      A CHAIN dictionary contains the keys
 !         TYPE
@@ -216,10 +219,11 @@
       CHARACTER(LEN=CFR_STRING_LENGTH) :: blockStack(5)
       INTEGER                          :: blockStackTop
       TYPE(FTStringSet)                :: blocksWithListsSet
-      CHARACTER(LEN=20)                :: blocksWithLists(7) =      &
+      CHARACTER(LEN=20)                :: blocksWithLists(8) =      &
                                           ["OUTER_BOUNDARY      ",  &
                                            "REFINEMENT_REGIONS  ",  &
                                            "INNER_BOUNDARIES    ",  &
+                                           "CRACK_BOUNDARIES    ",  &
                                            "INTERFACE_BOUNDARIES",  &
                                            "SWEEP_CURVE         ",  &
                                            "SWEEP_SCALE_FACTOR  ",  &

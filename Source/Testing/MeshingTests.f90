@@ -98,7 +98,7 @@
 !     Test functions
 !     --------------
 !
-      EXTERNAL :: TestCurves, TestPrincipalCurvature
+      EXTERNAL :: TestCurves, TestPrincipalCurvature, CurvePieceTest
       EXTERNAL :: TestBiCubicInterpolation, MiscTests
       EXTERNAL :: polynomialApproximationTest, BlobCurveTest
       EXTERNAL :: legendreApproximationTests, SmoothnessCheck, CircleTest, BlobBreaksTest
@@ -119,6 +119,7 @@
 !     -------------------
 !
       CALL testSuite % addTestSubroutineWithName(TestCurves,"Curve evaluation tests")
+      CALL testSuite % addTestSubroutineWithName(CurvePieceTest,"Curve piece tests")
       CALL testSuite % addTestSubroutineWithName(TestPrincipalCurvature,"Principal Curvature evaluation tests")
       CALL testSuite % addTestSubroutineWithName(TestBiCubicInterpolation,"BiCubic Interpolation tests")
       CALL testSuite % addTestSubroutineWithName(MiscTests,"Miscellaneous Tests")
@@ -160,6 +161,7 @@
       CALL AddModuleTest(testSuite, SharpCornerRuleTests, "Sharp Corner Rule Tests")
       CALL AddModuleTest(testSuite, SharpInterfaceSizingTests, "Sharp Interface Sizing Tests")
       CALL AddModuleTest(testSuite, RemeshForAccuracyTests, "Remesh For Accuracy Tests")
+      CALL AddModuleTest(testSuite, FreeCrackOptimizationTests, "Free Crack Optimization Tests")
       CALL AddModuleTest(testSuite, Generator3DInputTests, "3D Generator Input Tests")
       CALL AddModuleTest(testSuite, TopographyFromFileTests, "Topography From File Tests")
       CALL AddModuleTest(testSuite, EllipticArcTangentTest, "Elliptic Arc Tangent Tests")

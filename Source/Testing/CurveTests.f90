@@ -268,6 +268,90 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
+      SUBROUTINE CurvePieceTest
+!
+!     -----------------------------------------------------------------
+!     A curve piece (made where cracks are cut at junctions) runs over
+!     [t0, t1] of its original curve, with its ends moved by a blend of
+!     the offsets dStart and dEnd. Check its derivatives against finite
+!     differences of its position, and its description
+!     -----------------------------------------------------------------
+!
+         USE SMConstants
+         USE FTObjectClass
+         USE SMCurveClass
+         USE SMEllipticArcClass
+         USE SMCurvePieceClass
+         USE FTAssertions
+         IMPLICIT NONE
+
+         TYPE (SMEllipticArc), POINTER :: arc
+         CLASS(SMCurve)      , POINTER :: original
+         TYPE (SMCurvePiece) , POINTER :: piece
+         CLASS(FTObject)     , POINTER :: obj
+         REAL(KIND=RP)                 :: t, x(3), d(3), dd(3), xStart(3), xEnd(3)
+         REAL(KIND=RP), PARAMETER      :: h = 1.0E-5_RP, tol = 1.0E-6_RP
+         INTEGER                       :: j, iUnit
+         CHARACTER(LEN=128)            :: fileLine
+
+         ALLOCATE(arc)
+         CALL arc % initWithParametersNameAndID(center     = [0.5_RP,-0.2_RP,0.0_RP], &
+                                                radius     = 2.0_RP,                  &
+                                                startAngle = 0.0_RP,                  &
+                                                endAngle   = PI,                      &
+                                                cName      = "Arc",                   &
+                                                id         = 1)
+         original => arc
+!
+!        ---------------------------------------------------
+!        Ends moved a little off the arc, as at a crack join
+!        ---------------------------------------------------
+!
+         xStart = original % positionAt(0.2_RP) + [0.01_RP, -0.02_RP, 0.0_RP]
+         xEnd   = original % positionAt(0.7_RP) + [-0.03_RP, 0.01_RP, 0.0_RP]
+         ALLOCATE(piece)
+         CALL piece % initWithCurvePiece(original, 0.2_RP, 0.7_RP, xStart, xEnd, "Arc_1", 2)
+
+         x = piece % positionAt(0.0_RP)
+         CALL FTAssertEqual(0.0_RP, MAXVAL(ABS(x - xStart)), relTol = tol, absTol = tol, &
+                            msg = "Curve piece starts at xStart")
+         x = piece % positionAt(1.0_RP)
+         CALL FTAssertEqual(0.0_RP, MAXVAL(ABS(x - xEnd)), relTol = tol, absTol = tol, &
+                            msg = "Curve piece ends at xEnd")
+
+         DO j = 1, 3
+            t  = 0.25_RP*j
+            d  = (piece % positionAt(t + h) - piece % positionAt(t - h))/(2.0_RP*h)
+            CALL FTAssertEqual(0.0_RP, MAXVAL(ABS(piece % derivativeAt(t) - d)), relTol = tol, absTol = tol, &
+                               msg = "Curve piece derivative")
+            CALL FTAssertEqual(0.0_RP, MAXVAL(ABS(piece % tangentAt(t) - d/NORM2(d))), relTol = tol, absTol = tol, &
+                               msg = "Curve piece tangent")
+!
+!           The arc's own derivatives are finite differences (SMCurve),
+!           so compare the second derivative to a relative 1.0E-4
+!
+            dd = (piece % derivativeAt(t + h) - piece % derivativeAt(t - h))/(2.0_RP*h)
+            CALL FTAssert(test = MAXVAL(ABS(piece % secondDerivativeAt(t) - dd)) < 1.0E-4_RP*NORM2(dd), &
+                          msg  = "Curve piece second derivative")
+         END DO
+
+         OPEN(NEWUNIT = iUnit, STATUS = 'SCRATCH')
+            CALL piece % printDescription(iUnit)
+            REWIND(iUnit)
+            READ(iUnit, '(A)') fileLine
+         CLOSE(iUnit)
+         CALL FTAssert(test = INDEX(fileLine, "Piece Arc_1 of Arc") > 0, &
+                       msg  = "Curve piece description: " // TRIM(fileLine))
+
+         obj => piece
+         CALL release(obj)
+         obj => arc
+         CALL release(obj)
+
+      END SUBROUTINE CurvePieceTest
+!
+!////////////////////////////////////////////////////////////////////////
+!
       SUBROUTINE TestPrincipalCurvature
          USE SMConstants
          USE TestSuiteManagerClass

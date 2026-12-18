@@ -133,7 +133,7 @@ Note, the embedded meshes colorize each material to highlight the curved interna
   <div class="gallery-column">
     <figure>
       <img src="https://github.com/trixi-framework/HOHQMesh_examples/blob/c4ff208f6f0b2c3782df2356d377dc4be2cc64a8/gallery/embedded-boundaries-small.png?raw=true"/>
-      <figcaption>Two embedded circles (David A. Kopriva)</figcaption>
+      <figcaption>Two embedded circles<br>(David A. Kopriva)</figcaption>
     </figure>
   </div>
 
@@ -147,7 +147,7 @@ Note, the embedded meshes colorize each material to highlight the curved interna
   <div class="gallery-column">
     <figure>
       <img src="https://github.com/trixi-framework/HOHQMesh_examples/blob/c4ff208f6f0b2c3782df2356d377dc4be2cc64a8/gallery/many_circles.png?raw=true"/>
-      <figcaption>120 embedded circles (Andrew R. Winters)</figcaption>
+      <figcaption>120 embedded circles<br>(Andrew R. Winters)</figcaption>
     </figure>
   </div>
 </div>
@@ -160,6 +160,26 @@ Note, the embedded meshes colorize each material to highlight the curved interna
   </figure>
 </div>
 
+## Cracks
+
+Open boundaries that are highlighted in red.
+
+<div class="gallery-two-columns" style="grid-template-columns: 1.17fr 1fr;">
+  <div class="gallery-column">
+    <figure>
+      <img src="https://github.com/trixi-framework/HOHQMesh_examples/blob/de0013b96f096e3b72da6ab289a144bdd0d1802c/gallery/crack-curved.png?raw=true"/>
+      <figcaption>Branching curved and straight cracks<br>(Andrew R. Winters)</figcaption>
+    </figure>
+  </div>
+
+  <div class="gallery-column">
+    <figure>
+      <img src="https://github.com/trixi-framework/HOHQMesh_examples/blob/de0013b96f096e3b72da6ab289a144bdd0d1802c/gallery/crack-split-circle.png?raw=true"/>
+      <figcaption>Crack that divides a domain with open regions (Andrew R. Winters)</figcaption>
+    </figure>
+  </div>
+</div>
+
 ## Topography
 
 <div class="gallery-two-columns">
@@ -167,7 +187,7 @@ Note, the embedded meshes colorize each material to highlight the curved interna
     <figure>
       <img src="https://github.com/trixi-framework/HOHQMesh_examples/blob/a8610caf1c5047741ee341462cb3e2f9d34471c6/gallery/mt-st-helens-above-small.png?raw=true"/>
       <figcaption>
-         Mount St. Helens from above (Andrew R. Winters)
+         Mount St. Helens from above<br>(Andrew R. Winters)
        </figcaption>
     </figure>
   </div>
@@ -176,7 +196,7 @@ Note, the embedded meshes colorize each material to highlight the curved interna
     <figure>
       <img src="https://github.com/trixi-framework/HOHQMesh_examples/blob/a8610caf1c5047741ee341462cb3e2f9d34471c6/gallery/mt-st-helens-perspective-small.png?raw=true"/>
       <figcaption>
-         Mount St. Helens, perspective view (Andrew R. Winters)
+         Mount St. Helens, perspective view<br>(Andrew R. Winters)
       </figcaption>
     </figure>
   </div>

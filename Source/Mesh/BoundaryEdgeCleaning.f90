@@ -201,9 +201,10 @@
                END DO
             END DO
 !
-!           ------------------------------------------
-!           Keep the largest edge-connected region only
-!           ------------------------------------------
+!           -------------------------------------------------------
+!           Keep the largest edge-connected region only, or as many
+!           of the largest as cracks cut the domain into
+!           -------------------------------------------------------
 !
             DO k = 1, nE
                parent(k) = k
@@ -218,9 +219,14 @@
                r = rootOf(k, parent)
                regionSize(r) = regionSize(r) + 1
             END DO
-            largest = MAXLOC(regionSize, DIM = 1)
-            DO k = 1, nE
-               removeIt(k) = rootOf(k, parent) /= largest
+            removeIt = .TRUE.
+            DO r = 1, MIN(numberOfMeshRegions, nE)
+               largest = MAXLOC(regionSize, DIM = 1)
+               IF ( regionSize(largest) == 0 )     EXIT
+               DO k = 1, nE
+                  IF ( rootOf(k, parent) == largest )     removeIt(k) = .FALSE.
+               END DO
+               regionSize(largest) = 0
             END DO
 !
 !           --------------------------------------------------------------

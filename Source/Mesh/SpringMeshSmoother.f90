@@ -116,6 +116,10 @@
       INTEGER      , PARAMETER, PRIVATE :: FREE_NODE = 0, INACTIVE_NODE = 1, NODE_ON_CURVE = 2, NODE_ON_CORNER_LINE = 3
       REAL(KIND=RP), PARAMETER, PRIVATE :: MAX_CONSTRAINED_CORNER_ANGLE = 150.0_RP
 !
+!     Two rays from a corner with a cosine above this are the same ray
+!
+      REAL(KIND=RP), PARAMETER, PRIVATE :: CRACK_TIP_COSINE = 0.999_RP
+!
 !     Two nodes of an edge on a paved interface curve may not slide closer
 !     than this fraction of their distance before smoothing
 !
@@ -791,6 +795,14 @@
                rays(:,1) = equalSplitRay( -d(:,1), bisector, cornerAngle, 4 )
                rays(:,2) = bisector
                rays(:,3) = equalSplitRay( -d(:,2), bisector, cornerAngle, 4 )
+!
+!              At the tip of a crack the two sides lie on top of each
+!              other, so rays 1 and 3 are the same. Ray 3 is the mirror
+!              image of ray 1 in the bisector.
+!
+               IF ( DOT_PRODUCT(rays(:,1), rays(:,3)) > CRACK_TIP_COSINE )     THEN
+                  rays(:,3) = 2.0_RP*DOT_PRODUCT(rays(:,1), bisector)*bisector - rays(:,1)
+               END IF
                bestScore = -HUGE(bestScore)
                bestP     = 1
                DO p = 1, SIZE(RAY_ORDERS, 2)
@@ -833,6 +845,16 @@
                DO k = 1, 2
                   d(:,k) = equalSplitRay( -d(:,k), bisector, cornerAngle, 3 )
                END DO
+!
+!              -------------------------------------------------------
+!              At the tip of a crack the two sides lie on top of each
+!              other, so they give the same ray. The other one is its
+!              mirror image in the bisector.
+!              -------------------------------------------------------
+!
+               IF ( DOT_PRODUCT(d(:,1), d(:,2)) > CRACK_TIP_COSINE )     THEN
+                  d(:,2) = 2.0_RP*DOT_PRODUCT(d(:,1), bisector)*bisector - d(:,1)
+               END IF
             END IF
 !
 !           -----------------------------------------------------

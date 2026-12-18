@@ -596,5 +596,34 @@
          centroid = centroid/(6*area)
 
       END SUBROUTINE ComputeCentroid
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      LOGICAL FUNCTION pointInPolygon( x, xs, nS )
+         IMPLICIT NONE
+!
+!        ----------------------------------------------
+!        Crossing number test against a closed polyline
+!        ----------------------------------------------
+!
+         INTEGER       :: nS
+         REAL(KIND=RP) :: x(2), xs(2,nS)
+!
+!        ---------------
+!        Local variables
+!        ---------------
+!
+         INTEGER :: i, j
+
+         pointInPolygon = .FALSE.
+         DO i = 1, nS
+            j = MODULO(i, nS) + 1
+            IF ( (xs(2,i) > x(2)) .NEQV. (xs(2,j) > x(2)) )     THEN
+               IF ( x(1) < xs(1,i) + (x(2) - xs(2,i))*(xs(1,j) - xs(1,i))/(xs(2,j) - xs(2,i)) )     THEN
+                  pointInPolygon = .NOT.pointInPolygon
+               END IF
+            END IF
+         END DO
+      END FUNCTION pointInPolygon
 
       END Module Geometry

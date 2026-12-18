@@ -101,6 +101,7 @@ HOHQMesh can optionally write out the boundary approximation errors to a file fo
 
 then the boundary errors will be written to a separate file with the same name appended with `_ErrorNorms`.
 It contains the integrated $\mathbb L^2$ and $\mathbb H^1$ norms, grouped by chain.
+For a [crack](the-model.md), the segments on its second face follow those on its first, going back along the crack, so the parameter $t$ along the crack decreases.
 For the example above the boundary error file would be located in the same `path` as the statistics file
 with the name `desiredFileName_ErrorNorms.txt`.
 Choose the `stats file name` to be `none` to turn off printing out the errors, or simply delete the line from the control file.
