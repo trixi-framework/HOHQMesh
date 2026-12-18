@@ -55,6 +55,7 @@
          USE MeshQualityAnalysisClass
          USE HOHQMeshModule
          USE MeshingTests
+         USE ProgramGlobals, ONLY: pavingEnabled
          IMPLICIT NONE
 !
 !        --------------------
@@ -87,6 +88,7 @@
 
          TYPE(testData)              :: tData
          INTEGER                     :: numberOfFailedTests = 0
+         INTEGER                     :: run, numberOfRuns
 
          CHARACTER(LEN=DEFAULT_FILE_PATH_LENGTH) :: str
 !
@@ -108,51 +110,72 @@
             CALL RunTests(pathToTestFiles = path, numberOfFailedTests = numberOfFailedTests)
 
          ELSE
-
-            ALLOCATE(project)
-
-            CALL ReadControlFile(controlFileName, projectDict)
-            CALL trapExceptions ! Abort on errors in the control file before using it
-            CALL HOHQMesh(projectDict, project, stats, didGenerate3DMesh, .FALSE.)
-
-            IF(path /= "")     THEN
-               CALL AddPathToProjectFiles(self = project,path = path)
-            END IF
-
-            CALL WritePlotFile(project, didGenerate3DMesh)
-            CALL WriteMeshFile(project, didGenerate3DMesh)
-            CALL WriteBoundaryErrors(project)
-
-            str = project % runParams % statsFileName
-            CALL toLower(str)
-            IF ( str /= "none" )     THEN
-               CALL Write2DMeshStatistics(mesh          = project % mesh, &
-                                          statsFileName = project % runParams % statsFileName)
-            END IF
-
+!
+!           ------------------------------------------------------
+!           -generateTest of a control file that is listed in
+!           Benchmarks/BenchmarkFallbackFiles.txt also meshes it
+!           without paving, as the test suite does, and writes
+!           that run's files with the fallback suffix (see
+!           AddFallbackSuffixToProjectFiles)
+!           ------------------------------------------------------
+!
+            numberOfRuns = 1
             IF ( generateTest )     THEN
-               obj             => projectDict % objectForKey(key = "CONTROL_INPUT")
-               controlDict     => valueDictionaryFromObject(obj)
-               obj             => controlDict % objectForKey(key = RUN_PARAMETERS_KEY)
-               paramsDict      => valueDictionaryFromObject(obj)
-               testResultsName = paramsDict % stringValueForKey(key = "test file name", &
-                                               requestedLength = DEFAULT_FILE_PATH_LENGTH)
+               IF ( isFallbackBenchmark(controlFileName) )     numberOfRuns = 2
+            END IF
 
-               IF(path /= "")  THEN
-                  str = testResultsName
-                  CALL JoinFilePath(path, str, testResultsName) ! (path, fileName, fullName)
+            DO run = 1, numberOfRuns
+               IF ( run == 2 )     THEN
+                  pavingEnabled = .FALSE.
+                  PRINT *, "Listed in " // FALLBACK_BENCHMARK_LIST // ": meshed again without paving"
+               END IF
+               ALLOCATE(project)
+
+               CALL ReadControlFile(controlFileName, projectDict)
+               CALL trapExceptions ! Abort on errors in the control file before using it
+               CALL HOHQMesh(projectDict, project, stats, didGenerate3DMesh, .FALSE.)
+
+               IF(path /= "")     THEN
+                  CALL AddPathToProjectFiles(self = project,path = path)
+               END IF
+               IF ( .NOT. pavingEnabled )     CALL AddFallbackSuffixToProjectFiles(project)
+
+               CALL WritePlotFile(project, didGenerate3DMesh)
+               CALL WriteMeshFile(project, didGenerate3DMesh)
+               CALL WriteBoundaryErrors(project)
+
+               str = project % runParams % statsFileName
+               CALL toLower(str)
+               IF ( str /= "none" )     THEN
+                  CALL Write2DMeshStatistics(mesh          = project % mesh, &
+                                             statsFileName = project % runParams % statsFileName)
                END IF
 
-               CALL GatherTestFileData( tData, project, stats)
+               IF ( generateTest )     THEN
+                  obj             => projectDict % objectForKey(key = "CONTROL_INPUT")
+                  controlDict     => valueDictionaryFromObject(obj)
+                  obj             => controlDict % objectForKey(key = RUN_PARAMETERS_KEY)
+                  paramsDict      => valueDictionaryFromObject(obj)
+                  testResultsName = paramsDict % stringValueForKey(key = "test file name", &
+                                                  requestedLength = DEFAULT_FILE_PATH_LENGTH)
+                  IF ( .NOT. pavingEnabled )     testResultsName = fallbackFileName(testResultsName)
 
-               fUnit = UnusedUnit()
-               OPEN(FILE = testResultsName, UNIT = fUnit)
-                  CALL tData % writeTestValues(fUnit = fUnit)
-               CLOSE(fUnit)
-            END IF
+                  IF(path /= "")  THEN
+                     str = testResultsName
+                     CALL JoinFilePath(path, str, testResultsName) ! (path, fileName, fullName)
+                  END IF
 
-            CALL releaseMeshProject(project)
-            IF(ASSOCIATED(controlDict)) CALL releaseFTValueDictionary(projectDict)
+                  CALL GatherTestFileData( tData, project, stats)
+
+                  fUnit = UnusedUnit()
+                  OPEN(FILE = testResultsName, UNIT = fUnit)
+                     CALL tData % writeTestValues(fUnit = fUnit)
+                  CLOSE(fUnit)
+               END IF
+
+               CALL releaseMeshProject(project)
+               IF(ASSOCIATED(controlDict)) CALL releaseFTValueDictionary(projectDict)
+            END DO
 
          END IF
 !

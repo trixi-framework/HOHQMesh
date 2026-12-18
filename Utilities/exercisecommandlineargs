@@ -36,10 +36,10 @@ test -s "$outDir"/Benchmarks/PlotFiles/Tests/HalfCircleExtrude.tec
 
 # Interface paving fails for the chain Square, which is too close to
 # the edge of the background grid, and falls back to moving its nodes
-# onto the curve. -verbose must name the chain, since the fallback
-# otherwise goes unnoticed
-./HOHQMesh -verbose -f Benchmarks/ControlFiles/PavingFallback.control -path "$outDir" > "$outDir"/fallback.log 2>&1
-grep -q "Interface paving failed for Square" "$outDir"/fallback.log
+# onto the curve. A warning must name the chain and say why, also
+# without -verbose
+./HOHQMesh -f Benchmarks/ControlFiles/PavingFallback.control -path "$outDir" > "$outDir"/fallback.log 2>&1
+grep -q "Paving failed for Square: the gap between the first row" "$outDir"/fallback.log
 test -s "$outDir"/Benchmarks/MeshFiles/Tests/PavingFallback.mesh
 test -s "$outDir"/Benchmarks/PlotFiles/Tests/PavingFallback.tec
 

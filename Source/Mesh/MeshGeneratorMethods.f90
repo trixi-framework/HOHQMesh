@@ -52,6 +52,7 @@
 !
       TYPE PavePlan
          LOGICAL                         :: ok    = .FALSE.
+         INTEGER                         :: failure = 0
          REAL(KIND=RP)                   :: score = 0.0_RP
          CLASS(SMChainedCurve), POINTER  :: chain => NULL()
          INTEGER                         :: chainID, nCurves, bCurveSide, nc, nfr(2), nAll(2), nQ(2)
@@ -62,13 +63,36 @@
          INTEGER           , ALLOCATABLE :: quads(:,:,:)
       END TYPE PavePlan
 !
+!     Why paving a chain failed (PaveInterfaceWithBand), reported by
+!     ReportPavingFailures. A band wider than the default that reaches
+!     another curve is not reported: the default band is tried next.
+!
+      INTEGER, PARAMETER, PRIVATE :: PAVE_FAILED_NONE = 0
+      INTEGER, PARAMETER, PRIVATE :: PAVE_FAILED_WIDE_BAND = 1
+      INTEGER, PARAMETER, PRIVATE :: PAVE_FAILED_CURVE_TOO_CLOSE = 2
+      INTEGER, PARAMETER, PRIVATE :: PAVE_FAILED_BAND_SPLITS = 3
+      INTEGER, PARAMETER, PRIVATE :: PAVE_FAILED_TOO_FEW_ELEMENTS = 4
+      INTEGER, PARAMETER, PRIVATE :: PAVE_FAILED_ROW = 5
+      INTEGER, PARAMETER, PRIVATE :: PAVE_FAILED_FILL = 6
+!
 !     Whether a pair of nodes can be joined by a chord (see isBridge)
 !
       INTEGER, PARAMETER, PRIVATE :: BRIDGE_UNCHECKED = 0, BRIDGE_VALID = 1, BRIDGE_INVALID = -1
 !
+!     Relative size below which two chord lengths count as equal when the
+!     chords of FillBetweenLoops are ordered (see there)
+!
+      REAL(KIND=RP), PARAMETER, PRIVATE :: LENGTH_TIE_TOLERANCE = 1.0E-9_RP
+!
 !     How a front node of a paving row is meshed (see PaveRowOnce)
 !
-      INTEGER, PARAMETER, PRIVATE :: SIDE_NODE = 0, WEDGE = 1, FAN3 = 2, IN_WEDGE = 3
+      INTEGER, PARAMETER, PRIVATE :: SIDE_NODE = 0, WEDGE = 1, FAN3 = 2, IN_WEDGE = 3, FAN4 = 4
+!
+!     Element sizes along a chord of a fill (see chordSpacing): the
+!     number of samples, and how fast the sizes grow from its ends
+!
+      INTEGER      , PARAMETER          :: CHORD_SAMPLES = 16
+      REAL(KIND=RP), PARAMETER, PRIVATE :: FILL_GROWTH   = 0.5_RP
 
 !
 !     ========
@@ -315,7 +339,9 @@
 !     ---------------
 !
       LOGICAL                      :: paved
+      INTEGER                      :: failure
       TYPE (QuadTreeGrid), POINTER :: grid      => NULL()
+      TYPE (QuadTreeSizes), TARGET :: cellSizes
       TYPE (SMMesh)      , POINTER :: mesh      => NULL()
       TYPE (SMModel)     , POINTER :: model     => NULL()
       TYPE (MeshSizer)   , POINTER :: sizer     => NULL()
@@ -328,6 +354,7 @@
       INTEGER                                          :: idOfOuterBoundary
       INTEGER                                          :: numberOfMaterials
       INTEGER                                          :: numberOfDetachedElements, pass
+      INTEGER                                          :: numberOfExceptions
       INTEGER, PARAMETER                               :: MAX_BOUNDARY_CLEANUP_PASSES = 5
       CHARACTER(LEN=SM_CURVE_NAME_LENGTH)              :: materialName
       CHARACTER(LEN=SM_CURVE_NAME_LENGTH), ALLOCATABLE :: materialNames(:)
@@ -341,6 +368,7 @@
 !
       IF(PrintMessage) PRINT *, "   Generate quadtree..."
          chainWasPaved = .FALSE.
+         pavingFailure = PAVE_FAILED_NONE
          CALL GenerateConformingGridWithSizer( project % grid, project % sizer )
          project % numberOfLevelsUsed = highestLevel
          IF(catch() .AND. (maximumErrorSeverity() == FT_ERROR_FATAL)) RETURN
@@ -430,10 +458,12 @@
          CALL GenerateNodesAndElements( mesh, grid )
       IF(PrintMessage) PRINT *, "   Nodes and elements were generated..."
 !
-!     ---------------------------------------------
-!     Free up memory since grid is no longer needed
-!     ---------------------------------------------
+!     -------------------------------------------------------------
+!     Free up memory since grid is no longer needed. Only its cell
+!     sizes are kept, for paving the outer and inner boundaries
+!     -------------------------------------------------------------
 !
+      IF ( pavingEnabled )     CALL BuildQuadTreeSizes( cellSizes, grid )
       CALL releaseGrid(grid)
       NULLIFY(project % grid)
 !
@@ -517,11 +547,21 @@
             RETURN
          END IF
 
+!
+!        ---------------------------------------------------------------
+!        OrderBoundaryEdges posts a warning if it cannot close a loop.
+!        Compare the number of posted exceptions, not catch(WARNING...),
+!        since warnings from earlier steps (e.g. the valence cleanup of
+!        an earlier attempt before the background grid retry) are still
+!        on the stack and would make a good mesh look like a failure.
+!        Leave the warning on the stack so that it is reported.
+!        ---------------------------------------------------------------
+!
+         numberOfExceptions = errorCount()
          CALL OrderBoundaryEdges( mesh )
 
-         IF ( catch(WARNING_ERROR_EXCEPTION) )     THEN  ! Pass the error up the chain
-            exception => errorObject()
-            CALL throw(exception)
+         IF ( errorCount() > numberOfExceptions )     THEN
+            errorCode = BOUNDARY_LOOP_OPEN_ERROR_CODE
             RETURN
          END IF
 !
@@ -586,18 +626,41 @@
          CALL cast(obj,list)
          CALL FlagEndNodes( list, model )
          CALL SpreadCollapsedBoundaryLocations( list, model )
+      END DO
+!
+!     ----------------------------------------------------------------
+!     Pave the outer and inner boundaries first, from one side, so that
+!     the interface bands later keep clear of their new nodes. If paving
+!     fails for a boundary, its elements are generated by projection.
+!     The developer switch pavingEnabled (ProgramGlobals) turns paving
+!     off for all chains.
+!     ----------------------------------------------------------------
+!
+      DO j = 1, boundaryEdgesArray % COUNT()
+         IF ( .NOT. pavingEnabled )     EXIT
+         IF( boundaryEdgesType(j) == INTERFACE_EDGES ) CYCLE
+         obj => boundaryEdgesArray % objectAtIndex(j)
+         CALL cast(obj,list)
+         IF ( list % COUNT() == 0 )     CYCLE
+         CALL PaveInterface( mesh, model, sizer, cellSizes, list, paved, failure, oneSided = .TRUE. )
+         IF ( .NOT.paved )     CALL RecordPavingFailure( model, list, failure, isInterface = .FALSE. )
+      END DO
+
+      DO j = 1, boundaryEdgesArray % COUNT()
+         obj => boundaryEdgesArray % objectAtIndex(j)
+         CALL cast(obj,list)
          IF( boundaryEdgesType(j) == INTERFACE_EDGES )     THEN
 !
 !           ------------------------------------------------------
-!           With model % interfacePaving, pave the band around the
-!           interface chain. Otherwise, or if paving fails, move
-!           the nearby nodes onto the curve.
+!           Pave the band around the interface chain. If paving
+!           fails (or pavingEnabled is off), move the nearby nodes
+!           onto the curve.
 !           ------------------------------------------------------
 !
             paved = .FALSE.
-            IF ( model % interfacePaving )     THEN
-               CALL PaveInterface( mesh, model, sizer, list, paved )
-               IF ( .NOT.paved .AND. printMessage )     CALL ReportPavingFallback( model, list )
+            IF ( pavingEnabled .AND. list % COUNT() > 0 )     THEN
+               CALL PaveInterface( mesh, model, sizer, cellSizes, list, paved, failure, oneSided = .FALSE. )
+               IF ( .NOT.paved )     CALL RecordPavingFailure( model, list, failure, isInterface = .TRUE. )
             END IF
             IF ( .NOT.paved )     CALL MoveInterfaceNodesToImages( list, model )
          END IF
@@ -613,6 +676,8 @@
 
          obj => boundaryEdgesArray % objectAtIndex(j)
          CALL cast(obj,list)
+         IF ( list % COUNT() == 0 )     CYCLE
+         IF ( pavedListChain( list ) )     CYCLE
          CALL GenerateBoundaryElements( mesh, model, list )
       END DO
 !
@@ -3648,7 +3713,94 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      RECURSIVE SUBROUTINE SplitFill( x, nAll, ids, nIds, quads, nQuads, ok, nChords )
+      REAL(KIND=RP) FUNCTION chordSpacing( sizes, xa, xb, ha, hb, cnt )
+         IMPLICIT NONE
+!
+!        ---------------------------------------------------------------
+!        The number of elements, as a real number, along a chord of a
+!        fill from xa to xb, and in cnt(0:CHORD_SAMPLES) that number up
+!        to the end of each of CHORD_SAMPLES equal parts. The element
+!        size at a distance s from xa is the size of the quadtree grid
+!        there, but at most ha + FILL_GROWTH*s and hb + FILL_GROWTH*(L -
+!        s), so that the elements grade from the ends, where the polygon
+!        edges have the sizes ha and hb, to the size of the quadtree grid
+!        inside, which is what the elements removed there had. Without
+!        sizes (an interface), the size is the mean of ha and hb.
+!        ---------------------------------------------------------------
+!
+         TYPE (QuadTreeSizes), POINTER :: sizes
+         REAL(KIND=RP)                 :: xa(:), xb(:), ha, hb
+         REAL(KIND=RP)                 :: cnt(0:CHORD_SAMPLES)
+!
+!        ---------------
+!        Local variables
+!        ---------------
+!
+         INTEGER       :: m
+         REAL(KIND=RP) :: chordLength, s, h, xs(2)
+         INTEGER       :: leafGrid
+
+         leafGrid    = 0
+         chordLength = NORM2(xb(1:2) - xa(1:2))
+         cnt(0)      = 0.0_RP
+         IF ( .NOT.ASSOCIATED(sizes) )     THEN
+            DO m = 1, CHORD_SAMPLES
+               cnt(m) = m*chordLength/(CHORD_SAMPLES*0.5_RP*(ha + hb))
+            END DO
+            chordSpacing = chordLength/(0.5_RP*(ha + hb))
+            RETURN
+         END IF
+         DO m = 1, CHORD_SAMPLES
+            s      = (m - 0.5_RP)*chordLength/CHORD_SAMPLES
+            xs     = xa(1:2) + ((m - 0.5_RP)/CHORD_SAMPLES)*(xb(1:2) - xa(1:2))
+            h      = MIN( quadTreeSizeAt( sizes, xs, leafGrid ), ha + FILL_GROWTH*s, hb + FILL_GROWTH*(chordLength - s) )
+            cnt(m) = cnt(m-1) + chordLength/(CHORD_SAMPLES*h)
+         END DO
+         chordSpacing = cnt(CHORD_SAMPLES)
+
+      END FUNCTION chordSpacing
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      SUBROUTINE AddChordNodes( x, nAll, xa, xb, cnt, k )
+         IMPLICIT NONE
+!
+!        ---------------------------------------------------------------
+!        Append k nodes on the chord from xa to xb to x, at equal steps
+!        of the element count cnt from chordSpacing, so that they follow
+!        its element sizes
+!        ---------------------------------------------------------------
+!
+         REAL(KIND=RP) :: x(:,:), xa(:), xb(:)
+         REAL(KIND=RP) :: cnt(0:CHORD_SAMPLES)
+         INTEGER       :: nAll, k
+!
+!        ---------------
+!        Local variables
+!        ---------------
+!
+         INTEGER       :: c, m
+         REAL(KIND=RP) :: target, t, xStart(2), xEnd(2)
+
+         xStart = xa(1:2)
+         xEnd   = xb(1:2)
+         m      = 1
+         DO c = 1, k
+            target = c*cnt(CHORD_SAMPLES)/(k + 1)
+            DO WHILE ( m < CHORD_SAMPLES )
+               IF ( cnt(m) >= target )     EXIT
+               m = m + 1
+            END DO
+            t         = (m - 1 + (target - cnt(m-1))/(cnt(m) - cnt(m-1)))/CHORD_SAMPLES
+            nAll      = nAll + 1
+            x(:,nAll) = xStart + t*(xEnd - xStart)
+         END DO
+
+      END SUBROUTINE AddChordNodes
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      RECURSIVE SUBROUTINE SplitFill( sizes, x, nAll, ids, nIds, quads, nQuads, ok, nChords )
          IMPLICIT NONE
 !
 !        ---------------------------------------------------------------
@@ -3656,12 +3808,17 @@
 !        with quads by cutting it along the chord that best splits the
 !        corner angles at its ends. The chord gets new nodes spaced like
 !        the polygon edges at its ends (the mean of the lengths of the
-!        edges there), as many as make both halves even. A spacing from
-!        the whole front would put fine nodes into large regions, e.g.,
-!        regions paved over, where the polygon edges are coarse.
-!        New nodes are appended to x.
+!        edges there) and like the quadtree grid in between
+!        (chordSpacing), as many as make both halves even. A spacing
+!        from the whole front would put fine nodes into large regions,
+!        e.g., regions paved over, where the polygon edges are coarse.
+!        Spacing a chord like its ends alone would keep the size at the
+!        curve across a whole region that the band has removed, e.g., a
+!        narrow channel, where the quadtree grid coarsens away from the
+!        curve. New nodes are appended to x.
 !        ---------------------------------------------------------------
 !
+         TYPE (QuadTreeSizes), POINTER :: sizes
          REAL(KIND=RP) :: x(:,:)
          INTEGER       :: nAll, nIds, nQuads
          INTEGER       :: ids(nIds), quads(:,:), nChords(:)
@@ -3669,10 +3826,17 @@
 
          INTEGER       :: i, j, d, k, kBest, iBest, jBest, n1, n2, c
          INTEGER       :: half1(nIds+2*nIds), half2(nIds+2*nIds)
-         REAL(KIND=RP) :: len, score, best, bound, angI(2), angJ(2), interior(nIds), dirNext(nIds)
-         REAL(KIND=RP) :: hLocal(nIds), hc
+         REAL(KIND=RP) :: score, best, angleBound, steps, angI(2), angJ(2), interior(nIds), dirNext(nIds)
+         REAL(KIND=RP) :: hLocal(nIds), cnt(0:CHORD_SAMPLES)
          REAL(KIND=RP), PARAMETER :: valencePenalty = 15.0_RP
          REAL(KIND=RP), PARAMETER :: BOUND_SLACK    = 1.0d-6
+!
+!        A chord replaces the best so far only if its score is larger by
+!        more than SCORE_TIE_TOLERANCE. In a symmetric polygon, mirror
+!        image chords have the same score up to rounding, and the first
+!        one found is kept whatever the rounding.
+!
+         REAL(KIND=RP), PARAMETER :: SCORE_TIE_TOLERANCE = 1.0d-9
          INTEGER, EXTERNAL :: Loop
 
          ok = .FALSE.
@@ -3694,11 +3858,35 @@
          DO i = 1, nIds
             DO d = 2, MIN(nIds - 2, nIds - i)
                j   = i + d
-               len = NORM2(x(:,ids(j)) - x(:,ids(i)))
-               hc  = 0.5_RP*(hLocal(i) + hLocal(j))
-               k   = MAX(0, NINT(len/hc) - 1)
+!
+!              --------------------------------------------------------
+!              Angles on either side of the chord at its ends; the best
+!              chord has the largest smallest one, and near 90 degrees.
+!              The chord splits the corner angles at its ends, so the
+!              smallest angle is at most half of either corner and the
+!              largest at least half of either. The term for the chord
+!              nodes is never positive. So a chord is skipped as soon as
+!              the corner angles alone, then the angles of the chord
+!              alone, show it cannot beat the best so far. The number of
+!              chord nodes, from the sizes along the chord, is only found
+!              after that, and whether the chord lies inside the polygon
+!              only for a chord that would be the best so far.
+!              --------------------------------------------------------
+!
+               angleBound = 0.5_RP*MIN(interior(i), interior(j)) - 0.1_RP*MAX(interior(i), interior(j)) &
+                          - valencePenalty*(nChords(ids(i)) + nChords(ids(j)))
+               IF ( angleBound + BOUND_SLACK <= best )     CYCLE
+               angI(1) = angleFromDirection( x(:,ids(j)), x(:,ids(i)), dirNext(i) )
+               angI(2) = interior(i) - angI(1)
+               angJ(1) = angleFromDirection( x(:,ids(i)), x(:,ids(j)), dirNext(j) )
+               angJ(2) = interior(j) - angJ(1)
+               score = MIN(MINVAL(angI), MINVAL(angJ)) - 0.2_RP*MAX(MAXVAL(angI), MAXVAL(angJ)) &
+                     - valencePenalty*(nChords(ids(i)) + nChords(ids(j)))
+               IF ( .NOT.(score > best + SCORE_TIE_TOLERANCE) )     CYCLE
+               steps = chordSpacing( sizes, x(:,ids(i)), x(:,ids(j)), hLocal(i), hLocal(j), cnt )
+               k     = MAX(0, NINT(steps) - 1)
                IF ( MODULO(d + 1 + k, 2) /= 0 )     THEN
-                  IF ( len/hc - 1.0_RP > k .OR. k == 0 )     THEN
+                  IF ( steps - 1.0_RP > k .OR. k == 0 )     THEN
                      k = k + 1
                   ELSE
                      k = k - 1
@@ -3713,28 +3901,9 @@
                   k = k - 2
                END DO
                IF ( k < 0 )     CYCLE
-!
-!              --------------------------------------------------------
-!              Angles on either side of the chord at its ends; the best
-!              chord has the largest smallest one, and near 90 degrees.
-!              The chord splits the corner angles at its ends, so the
-!              smallest angle is at most half of either corner and the
-!              largest at least half of either: a chord whose bound is
-!              no better than the best so far is skipped. Whether the
-!              chord lies inside the polygon is only checked for a chord
-!              that would be the best so far.
-!              --------------------------------------------------------
-!
-               bound = 0.5_RP*MIN(interior(i), interior(j)) - 0.1_RP*MAX(interior(i), interior(j)) &
-                     - 10.0_RP*ABS(len/hc - (k + 1)) - valencePenalty*(nChords(ids(i)) + nChords(ids(j)))
-               IF ( bound + BOUND_SLACK <= best )     CYCLE
-               angI(1) = angleFromDirection( x(:,ids(j)), x(:,ids(i)), dirNext(i) )
-               angI(2) = interior(i) - angI(1)
-               angJ(1) = angleFromDirection( x(:,ids(i)), x(:,ids(j)), dirNext(j) )
-               angJ(2) = interior(j) - angJ(1)
                score = MIN(MINVAL(angI), MINVAL(angJ)) - 0.2_RP*MAX(MAXVAL(angI), MAXVAL(angJ)) &
-                     - 10.0_RP*ABS(len/hc - (k + 1)) - valencePenalty*(nChords(ids(i)) + nChords(ids(j)))
-               IF ( .NOT.(score > best) )     CYCLE
+                     - 10.0_RP*ABS(steps - (k + 1)) - valencePenalty*(nChords(ids(i)) + nChords(ids(j)))
+               IF ( .NOT.(score > best + SCORE_TIE_TOLERANCE) )     CYCLE
                IF ( .NOT.chordInside( x, ids, nIds, i, j ) )     CYCLE
                best  = score
                iBest = i
@@ -3753,10 +3922,8 @@
          k = kBest
          nChords(ids(i)) = nChords(ids(i)) + 1
          nChords(ids(j)) = nChords(ids(j)) + 1
-         DO c = 1, k
-            nAll = nAll + 1
-            x(:,nAll) = x(:,ids(i)) + c*(x(:,ids(j)) - x(:,ids(i)))/(k + 1)
-         END DO
+         steps = chordSpacing( sizes, x(:,ids(i)), x(:,ids(j)), hLocal(i), hLocal(j), cnt )
+         CALL AddChordNodes( x, nAll, x(:,ids(i)), x(:,ids(j)), cnt, k )
          n1 = 0
          DO c = i, j
             n1 = n1 + 1
@@ -3775,9 +3942,9 @@
             n2 = n2 + 1
             half2(n2) = nAll - k + c
          END DO
-         CALL SplitFill( x, nAll, half1(1:n1), n1, quads, nQuads, ok, nChords )
+         CALL SplitFill( sizes, x, nAll, half1(1:n1), n1, quads, nQuads, ok, nChords )
          IF ( .NOT.ok )     RETURN
-         CALL SplitFill( x, nAll, half2(1:n2), n2, quads, nQuads, ok, nChords )
+         CALL SplitFill( sizes, x, nAll, half2(1:n2), n2, quads, nQuads, ok, nChords )
 
       END SUBROUTINE SplitFill
 !
@@ -3861,24 +4028,28 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE PaveInterface( mesh, model, sizer, list, paved )
+      SUBROUTINE PaveInterface( mesh, model, sizer, sizes, list, paved, failure, oneSided )
          IMPLICIT NONE
 !
-!        -------------------------------------------------------------------
-!        Pave the band around an interface chain (PaveInterfaceWithBand),
-!        when model % interfacePaving is set. The width of the band suited
-!        to a chain depends on its size and its neighbors. So plan the
-!        paving for the default width and two wider ones and score each by
-!        its worst quads. Apply the plan with the best score.
+!        -----------------------------------------------------------------
+!        Pave the band around a chain (PaveInterfaceWithBand). The width
+!        of the band suited to a chain depends on its size and its neighbors.
+!        So plan the paving for the default width and two wider ones and
+!        score each by its worst quads. Apply the plan with the best score.
 !        The samples of the curve and the sizes along it do not depend on
-!        the width, so they are found once.
-!        -------------------------------------------------------------------
+!        the width, so they are found once. For an outer or inner
+!        boundary (oneSided), the sizes along the curve and in the fill
+!        come from the cell sizes of the quadtree grid.
+!        -----------------------------------------------------------------
 !
          TYPE (SMMesh)      , POINTER :: mesh
          TYPE (SMModel)     , POINTER :: model
          TYPE (MeshSizer)   , POINTER :: sizer
+         TYPE (QuadTreeSizes), TARGET  :: sizes
          CLASS(FTLinkedList), POINTER :: list
          LOGICAL                      :: paved
+         INTEGER                      :: failure  ! Why the default band failed, if not paved
+         LOGICAL                      :: oneSided
 !
 !        ---------------
 !        Local variables
@@ -3891,9 +4062,12 @@
          REAL(KIND=RP), ALLOCATABLE   :: xs(:,:), hs(:), hBand(:)
          LOGICAL      , ALLOCATABLE   :: isFeature(:)
 
-         CALL SampleInterfaceChain( mesh, model, sizer, list, xs, hs, hBand, isFeature )
+         CALL SampleInterfaceChain( mesh, model, sizer, sizes, oneSided, list, xs, hs, hBand, isFeature )
+         failure = PAVE_FAILED_NONE
          DO try = 1, NUMBER_OF_WIDTHS
-            CALL PaveInterfaceWithBand( mesh, model, list, xs, hs, hBand, isFeature, BAND_SCALES(try), plan )
+            CALL PaveInterfaceWithBand( mesh, model, sizes, list, xs, hs, hBand, isFeature, BAND_SCALES(try), &
+                                        BAND_SCALES(try) > 1.0_RP, oneSided, plan )
+            IF ( try == 1 )     failure = plan % failure
             IF ( .NOT.plan % ok )     CYCLE
             IF ( .NOT.bestPlan % ok )     THEN
                CALL MovePavePlan( plan, bestPlan )
@@ -3907,33 +4081,258 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE ReportPavingFallback( model, list )
+      SUBROUTINE RecordPavingFailure( model, list, failure, isInterface )
          IMPLICIT NONE
 !
-!        --------------------------------------------------------------
-!        With -verbose, name the interface chain whose nodes are in list
-!        when paving it failed and its nodes are moved onto the curve
-!        instead. The fallback otherwise goes unnoticed.
-!        --------------------------------------------------------------
+!        ---------------------------------------------------------------
+!        Paving failed for the chain whose nodes are in list. Keep the
+!        reason for ReportPavingFailures, which warns once the mesh is
+!        done (a failed attempt of the whole mesh is not reported). The
+!        nodes of an interface chain are then moved onto the curve, and
+!        the elements along an outer or inner boundary are generated by
+!        projection. With -verbose, report it right away.
+!        ---------------------------------------------------------------
 !
          TYPE (SMModel)               , POINTER :: model
          CLASS(FTLinkedList)          , POINTER :: list
+         INTEGER                                :: failure
+         LOGICAL                                :: isInterface
+
+         CLASS(SMChainedCurve)        , POINTER :: chain
+         INTEGER                                :: k
+
+         chain => chainOfEdgeList( model, list )
+         k = chain % id()
+         IF ( k >= 0 .AND. k <= MAX_PAVED_CHAIN_ID )     pavingFailure(k) = MAX(failure, PAVE_FAILED_WIDE_BAND)
+         IF ( .NOT. printMessage )     RETURN
+         IF ( isInterface )     THEN
+            PRINT*, "      Interface paving failed for ", TRIM(chain % curveName()), &
+                    ". Its nodes are moved onto the curve instead"
+         ELSE
+            PRINT*, "      Boundary paving failed for ", TRIM(chain % curveName()), &
+                    ". Its boundary elements are generated by projection instead"
+         END IF
+      END SUBROUTINE RecordPavingFailure
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      FUNCTION chainOfEdgeList( model, list ) RESULT(chain)
+         IMPLICIT NONE
+!
+!        -----------------------------------------------------------
+!        The model chain that the boundary edges in list lie on. The
+!        list must not be empty.
+!        -----------------------------------------------------------
+!
+         TYPE (SMModel)               , POINTER :: model
+         CLASS(FTLinkedList)          , POINTER :: list
+         CLASS(SMChainedCurve)        , POINTER :: chain
 
          TYPE(SMNodePtr), DIMENSION(:), POINTER :: seq
-         CLASS(SMChainedCurve)        , POINTER :: chain
          INTEGER                                :: chainID
 
          seq => GatheredNodes(list)
          chainID = seq(1) % node % bCurveChainID
          DEALLOCATE(seq)
          chain => model % chainWithID(chainID)
-         PRINT*, "      Interface paving failed for ", TRIM(chain % curveName()), &
-                 ". Its nodes are moved onto the curve instead"
-      END SUBROUTINE ReportPavingFallback
+      END FUNCTION chainOfEdgeList
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE SampleInterfaceChain( mesh, model, sizer, list, xs, hs, hBand, isFeature )
+      SUBROUTINE ReportPavingFailures( project )
+         USE MeshCleaner, ONLY: elementCornerJacobian
+         IMPLICIT NONE
+!
+!        ---------------------------------------------------------------
+!        Once the 2D mesh is done, warn about each chain for which paving
+!        failed, saying why and which fallback was used instead, and
+!        about inverted elements (a corner with a non-positive Jacobian),
+!        naming the chains they touch. A chain that was not paved and has
+!        inverted elements next to it is where both paving and its
+!        fallback failed. With pavingEnabled off (a developer switch),
+!        the fallbacks are not reported.
+!        ---------------------------------------------------------------
+!
+         CLASS(MeshProject), POINTER :: project
+!
+!        ---------------
+!        Local variables
+!        ---------------
+!
+         TYPE (SMModel)            , POINTER :: model
+         CLASS(SMChainedCurve)     , POINTER :: chain
+         CLASS(FTObject)           , POINTER :: obj
+         TYPE (SMElement)          , POINTER :: e
+         CLASS(FTLinkedListIterator), POINTER :: iterator
+         CHARACTER(LEN=ERROR_EXCEPTION_MSG_LENGTH) :: msg, names
+         LOGICAL      , ALLOCATABLE :: nearInverted(:)
+         INTEGER                    :: k, c, numInverted, numInvertedInside, nChains
+         LOGICAL                    :: inverted, onChain
+         REAL(KIND=RP)              :: xFirst(2)
+
+         model => project % model
+         IF ( .NOT. ASSOCIATED(model) )     RETURN
+         nChains = model % numberOfChains()
+!
+!        ---------------------------------------
+!        Chains that were not paved, and why not
+!        ---------------------------------------
+!
+         IF ( pavingEnabled )     THEN
+            DO c = 1, nChains
+               IF ( c > MAX_PAVED_CHAIN_ID )     EXIT
+               IF ( chainWasPaved(c) .OR. pavingFailure(c) == PAVE_FAILED_NONE )     CYCLE
+               chain => model % chainWithID(c)
+               IF ( .NOT. ASSOCIATED(chain) )     CYCLE
+               msg = "Paving failed for " // TRIM(chain % curveName()) // ": " // TRIM(pavingFailureReason(pavingFailure(c)))
+               IF ( isInterfaceChain(model, c) )     THEN
+                  msg = TRIM(msg) // ". Its nodes were moved onto the curve instead."
+               ELSE
+                  msg = TRIM(msg) // ". Its boundary elements were made by projection instead."
+               END IF
+               CALL ThrowErrorExceptionOfType(poster = "ReportPavingFailures", msg = msg, typ = FT_ERROR_WARNING)
+            END DO
+         END IF
+!
+!        -------------------------------------------
+!        Inverted elements and the chains they touch
+!        -------------------------------------------
+!
+         ALLOCATE( nearInverted(0:nChains) )
+         nearInverted      = .FALSE.
+         numInverted       = 0
+         numInvertedInside = 0
+         iterator => project % mesh % elementsIterator
+         CALL iterator % setToStart()
+         DO WHILE ( .NOT.iterator % isAtEnd() )
+            obj => iterator % object()
+            CALL castToSMElement(obj, e)
+            inverted = .FALSE.
+            DO k = 1, 4
+               IF ( elementCornerJacobian(e, k) <= 0.0_RP )     inverted = .TRUE.
+            END DO
+            IF ( inverted )     THEN
+               numInverted = numInverted + 1
+               IF ( numInverted == 1 )     THEN
+                  xFirst = 0.0_RP
+                  DO k = 1, 4
+                     xFirst = xFirst + 0.25_RP*e % nodes(k) % node % x(1:2)
+                  END DO
+               END IF
+               onChain     = .FALSE.
+               DO k = 1, 4
+                  c = e % nodes(k) % node % bCurveChainID
+                  IF ( c > 0 .AND. c <= nChains )     THEN
+                     nearInverted(c) = .TRUE.
+                     onChain         = .TRUE.
+                  END IF
+               END DO
+               IF ( .NOT. onChain )     numInvertedInside = numInvertedInside + 1
+            END IF
+            CALL iterator % moveToNext()
+         END DO
+         IF ( numInverted == 0 )     RETURN
+
+         names = ""
+         DO c = 1, nChains
+            IF ( .NOT. nearInverted(c) )     CYCLE
+            chain => model % chainWithID(c)
+            IF ( .NOT. ASSOCIATED(chain) )     CYCLE
+            IF ( LEN_TRIM(names) > 0 )     names = TRIM(names) // ","
+            names = TRIM(names) // " " // TRIM(chain % curveName())
+            IF ( c <= MAX_PAVED_CHAIN_ID .AND. pavingEnabled )     THEN
+               IF ( .NOT. chainWasPaved(c) )     names = TRIM(names) // " (not paved)"
+            END IF
+         END DO
+         WRITE(msg,'(A,I0,A)') "The mesh has ", numInverted, " inverted elements"
+         IF ( LEN_TRIM(names) > 0 )     msg = TRIM(msg) // ", next to" // TRIM(names)
+         IF ( numInvertedInside > 0 )   THEN
+            WRITE(names,'(I0)') numInvertedInside
+            msg = TRIM(msg) // ", " // TRIM(names) // " of them away from the curves"
+         END IF
+         WRITE(names,'(A,ES10.3,A,ES10.3,A)') "(", xFirst(1), ",", xFirst(2), ")"
+         msg = TRIM(msg) // ", the first at " // TRIM(names) // &
+               ". A refinement region or a smaller background grid size there usually helps."
+         CALL ThrowErrorExceptionOfType(poster = "ReportPavingFailures", msg = msg, typ = FT_ERROR_WARNING)
+
+      END SUBROUTINE ReportPavingFailures
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      FUNCTION pavingFailureReason( failure ) RESULT(reason)
+         IMPLICIT NONE
+         INTEGER            :: failure
+         CHARACTER(LEN=160) :: reason
+
+         SELECT CASE ( failure )
+            CASE ( PAVE_FAILED_CURVE_TOO_CLOSE )
+               reason = "another curve is too close to it"
+            CASE ( PAVE_FAILED_BAND_SPLITS )
+               reason = "the band of elements around it splits into pieces, " // &
+                        "usually because another curve or the edge of the background grid is close"
+            CASE ( PAVE_FAILED_TOO_FEW_ELEMENTS )
+               reason = "it has too few elements along it"
+            CASE ( PAVE_FAILED_ROW )
+               reason = "the first row of elements along it folds, e.g. at a sharp corner"
+            CASE ( PAVE_FAILED_FILL )
+               reason = "the gap between the first row and the rest of the mesh could not be filled, " // &
+                        "e.g. near the edge of the background grid"
+            CASE DEFAULT
+               reason = "the band of elements around it reaches another curve"
+         END SELECT
+      END FUNCTION pavingFailureReason
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      LOGICAL FUNCTION isInterfaceChain( model, chainID )
+         IMPLICIT NONE
+!
+!        Whether the chain with chainID is in INTERFACE_BOUNDARIES
+!
+         TYPE (SMModel), POINTER :: model
+         INTEGER                 :: chainID
+
+         CLASS(FTObject)      , POINTER :: obj
+         CLASS(SMChainedCurve), POINTER :: chain
+
+         isInterfaceChain = .FALSE.
+         IF ( .NOT. ASSOCIATED(model % interfaceBoundaries) )     RETURN
+         CALL model % interfaceBoundariesIterator % setToStart()
+         DO WHILE ( .NOT. model % interfaceBoundariesIterator % isAtEnd() )
+            obj => model % interfaceBoundariesIterator % object()
+            CALL castToSMChainedCurve(obj, chain)
+            IF ( chain % id() == chainID )     THEN
+               isInterfaceChain = .TRUE.
+               RETURN
+            END IF
+            CALL model % interfaceBoundariesIterator % moveToNext()
+         END DO
+      END FUNCTION isInterfaceChain
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      LOGICAL FUNCTION pavedListChain( list )
+         IMPLICIT NONE
+!
+!        --------------------------------------------------------
+!        Whether the chain of the boundary edges in list is paved
+!        --------------------------------------------------------
+!
+         CLASS(FTLinkedList), POINTER :: list
+
+         TYPE(SMNodePtr), DIMENSION(:), POINTER :: seq
+         INTEGER                                :: k
+
+         seq => GatheredNodes(list)
+         k = seq(1) % node % bCurveChainID
+         DEALLOCATE(seq)
+         pavedListChain = .FALSE.
+         IF ( k >= 0 .AND. k <= MAX_PAVED_CHAIN_ID )     pavedListChain = chainWasPaved(k)
+      END FUNCTION pavedListChain
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      SUBROUTINE SampleInterfaceChain( mesh, model, sizer, sizes, oneSided, list, xs, hs, hBand, isFeature )
          IMPLICIT NONE
 !
 !        --------------------------------------------------------------
@@ -3946,6 +4345,8 @@
          TYPE (SMMesh)      , POINTER :: mesh
          TYPE (SMModel)     , POINTER :: model
          TYPE (MeshSizer)   , POINTER :: sizer
+         TYPE (QuadTreeSizes), TARGET  :: sizes
+         LOGICAL                      :: oneSided
          CLASS(FTLinkedList), POINTER :: list
          REAL(KIND=RP), ALLOCATABLE   :: xs(:,:), hs(:), hBand(:)
          LOGICAL      , ALLOCATABLE   :: isFeature(:)
@@ -3968,6 +4369,7 @@
 
          nPer    = paveSamplesPerCurve
          turnMax = paveMaxTurn*PI/180.0_RP
+         IF ( oneSided )     turnMax = paveBoundaryMaxTurn*PI/180.0_RP
 
          seq => GatheredNodes(list)
          chainID = seq(1) % node % bCurveChainID
@@ -4036,7 +4438,7 @@
                xOther(:,nOther) = nodeForID(nid) % node % x(1:2)
             END IF
          END DO
-         CALL InterfaceCurveSizes( sizer, xs, nS, nPer, nCurves, turnMax, xOther, nOther, hs, hBand, isFeature )
+         CALL InterfaceCurveSizes( sizer, sizes, oneSided, xs, nS, nPer, nCurves, turnMax, xOther, nOther, hs, hBand, isFeature )
 
       END SUBROUTINE SampleInterfaceChain
 !
@@ -4073,7 +4475,8 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE PaveInterfaceWithBand( mesh, model, list, xs, hs, hBand, isFeature, bandScale, plan )
+      SUBROUTINE PaveInterfaceWithBand( mesh, model, sizes, list, xs, hs, hBand, isFeature, bandScale, widerBand, &
+                                        oneSided, plan )
          IMPLICIT NONE
 !
 !        ---------------------------------------------------------------
@@ -4088,9 +4491,13 @@
 !             at each joint and corner. Both sides share them.
 !          3. Pave one row of elements on each side. A curve node gets one
 !             element (a wedge) if its angle is below wedgeAngle, three if
-!             it is above fanAngle, two otherwise.
+!             it is above fanAngle, four if it is above paveFan4Angle, two
+!             otherwise.
 !          4. Fill the gap between each new front and the remaining
 !             elements by cutting it into polygons and splitting those.
+!             For a one-sided chain, the cuts get the element sizes of
+!             the quadtree grid away from the front, as the removed
+!             elements had.
 !        The mesh is not changed: plan holds the result, with plan % ok
 !        = .FALSE. if any step fails, and the quality of the worst new
 !        quads as plan % score. CommitPavePlan applies it.
@@ -4098,16 +4505,20 @@
 !
          TYPE (SMMesh)      , POINTER :: mesh
          TYPE (SMModel)     , POINTER :: model
+         TYPE (QuadTreeSizes), TARGET  :: sizes
          CLASS(FTLinkedList), POINTER :: list
          REAL(KIND=RP)                :: xs(:,:), hs(:), hBand(:)
          LOGICAL                      :: isFeature(:)
          REAL(KIND=RP)                :: bandScale
+         LOGICAL                      :: widerBand  ! Wider than the default: must not reach another curve
+         LOGICAL                      :: oneSided
          TYPE(PavePlan), INTENT(OUT)  :: plan
 !
 !        ---------------
 !        Local variables
 !        ---------------
 !
+         TYPE (QuadTreeSizes), POINTER :: fillSizes
          INTEGER, PARAMETER :: MAX_GROUP = 16, MAX_LOOPS = 32, NUMBER_OF_PASSES = 4
          TYPE(SMNodePtr), DIMENSION(:), POINTER :: seq
          TYPE(SMElementPtr), ALLOCATABLE :: elems(:)
@@ -4132,9 +4543,22 @@
          INTEGER                         :: nFeat, i2
          REAL(KIND=RP) :: bandFactor, bandReach, wedgeAngle, fanAngle, d, ds, area, w, target, frac, x3(3), rowScale
          LOGICAL  :: changed, ccw, ok, inside
+         LOGICAL           , ALLOCATABLE :: inSeq(:)
+         INTEGER  :: dSide, nDomLoops, nOtherLoops, fDom, nInSide, nVotes
+         INTEGER, PARAMETER :: SIDE_VOTES = 101
          INTEGER, EXTERNAL              :: Loop
+!
+!        --------------------------------------------------------
+!        The fill of an outer or inner boundary grows to the size
+!        of the sizes inside. An interface has no sizes: its fill
+!        is spaced like the loops around it
+!        --------------------------------------------------------
+!
+         fillSizes => NULL()
+         IF ( oneSided )     fillSizes => sizes
 
-         plan % ok  = .FALSE.
+         plan % ok      = .FALSE.
+         plan % failure = PAVE_FAILED_NONE
          bandFactor = bandScale*paveBandWidth
          wedgeAngle = paveWedgeAngle
          fanAngle   = paveFanAngle
@@ -4195,6 +4619,31 @@
          END DO
          ccw = area > 0.0_RP
 !
+!        --------------------------------------------------------------
+!        A one-sided chain (outer or inner boundary) has the mesh on one
+!        side only, dSide (1 inside, 2 outside the curve). The side of
+!        most of the nodes of its boundary edges. A boundary edge of
+!        this chain may be in the band; the other side is not paved. A
+!        test costs a pass over the samples, so at most SIDE_VOTES
+!        nodes, spread evenly along the edges, are tested.
+!        --------------------------------------------------------------
+!
+         ALLOCATE( inSeq(maxID) )
+         inSeq = .FALSE.
+         DO i = 1, n
+            inSeq(seq(i) % node % id) = .TRUE.
+         END DO
+         dSide = 0
+         IF ( oneSided )     THEN
+            nVotes  = MIN(n, SIDE_VOTES)
+            nInSide = 0
+            DO k = 1, nVotes
+               i = 1 + ((k - 1)*n)/nVotes
+               IF ( pointInPolygon( seq(i) % node % x(1:2), xs, nS ) )     nInSide = nInSide + 1
+            END DO
+            dSide = MERGE(1, 2, 2*nInSide > nVotes)
+         END IF
+!
 !        -----------------------------------------------------
 !        1. The band: elements with a node closer to the curve
 !           than bandFactor local sizes
@@ -4247,7 +4696,8 @@
                END IF
             END DO
          END DO
-         IF ( bandScale > 1.0_RP .AND. ANY(removed .AND. onOtherCurve) )     THEN
+         IF ( widerBand .AND. ANY(removed .AND. onOtherCurve) )     THEN
+            plan % failure = PAVE_FAILED_WIDE_BAND
             DEALLOCATE(seq)
             RETURN
          END IF
@@ -4264,7 +4714,10 @@
             DO k = 1, 4
                p = e % nodes(k) % node % id
                j = e % nodes(Loop(k+1,4)) % node % id
-               IF ( elementWithDirectedEdge( j, p, elems, nodeEl, nodeElCount ) == 0 )     removed(f) = .FALSE.
+               IF ( elementWithDirectedEdge( j, p, elems, nodeEl, nodeElCount ) == 0 )     THEN
+                  IF ( oneSided .AND. inSeq(p) .AND. inSeq(j) )     CYCLE
+                  removed(f) = .FALSE.
+               END IF
             END DO
          END DO
 !
@@ -4289,6 +4742,8 @@
                   IF ( g /= 0 )     THEN
                      IF ( removed(g) )     CYCLE
                      cnt(g) = cnt(g) + 1
+                  ELSE IF ( oneSided )     THEN
+                     CYCLE
                   END IF
                   nF = nF + 1
                   eFrom(nF) = p
@@ -4310,6 +4765,7 @@
                   DO k = 1, nodeElCount(eFrom(i))
                      IF ( .NOT.removed(nodeEl(k,eFrom(i))) )     THEN
                         IF ( onOtherCurve(nodeEl(k,eFrom(i))) )     THEN
+                           plan % failure = PAVE_FAILED_CURVE_TOO_CLOSE
                            DEALLOCATE(seq)
                            RETURN
                         END IF
@@ -4334,6 +4790,7 @@
          DO i = 1, nF
             IF ( used(i) )     CYCLE
             IF ( nLoops == MAX_LOOPS )     THEN
+               plan % failure = PAVE_FAILED_BAND_SPLITS
                DEALLOCATE(seq)
                RETURN
             END IF
@@ -4350,6 +4807,7 @@
                   IF ( eFrom(k) == cur .AND. .NOT.used(k) )     EXIT
                END DO
                IF ( k > nF )     THEN
+                  plan % failure = PAVE_FAILED_BAND_SPLITS
                   DEALLOCATE(seq)
                   RETURN
                END IF
@@ -4360,29 +4818,40 @@
          nInLoops  = 0
          nOutLoops = 0
          fOut      = 0
+         fDom      = 0
+         iFr       = 0
          DO i = 1, nLoops
             inside = pointInPolygon( nodeForID(loopNodes(loopStart(i))) % node % x(1:2), xs, nS )
             IF ( inside )     THEN
                nInLoops    = nInLoops + 1
                iFr(1)      = i
+               IF ( dSide == 1 )     fDom = fDom + loopStart(i+1) - loopStart(i)
             ELSE
                nOutLoops   = nOutLoops + 1
                fOut        = fOut + loopStart(i+1) - loopStart(i)
                iFr(2)      = i
+               IF ( dSide == 2 )     fDom = fDom + loopStart(i+1) - loopStart(i)
             END IF
          END DO
-         IF ( nOutLoops == 1 .AND. nInLoops <= 1 )     EXIT
+         IF ( oneSided )     THEN
+            nDomLoops   = MERGE(nInLoops, nOutLoops, dSide == 1)
+            nOtherLoops = MERGE(nOutLoops, nInLoops, dSide == 1)
+            IF ( nDomLoops <= 1 .AND. nOtherLoops == 0 )     EXIT
+         ELSE
+            IF ( nOutLoops == 1 .AND. nInLoops <= 1 )     EXIT
+         END IF
          IF ( pass == NUMBER_OF_PASSES )     THEN
+            plan % failure = PAVE_FAILED_BAND_SPLITS
             DEALLOCATE(seq)
             RETURN
          END IF
 !
-!        -------------------------------------------------------------
+!        ----------------------------------------------------------
 !        Islands of elements cut off by the band: keep the largest
 !        group of connected elements on each side of the curve and
 !        pave over the others, also an island with an element on
-!        another curve. That curve is paved later from its geometry.
-!        -------------------------------------------------------------
+!        another curve. That curve is paved later from its geometry
+!        ----------------------------------------------------------
 !
          comp = 0
          nComp = 0
@@ -4418,6 +4887,7 @@
          keep = 0
          DO i = 1, nComp
             side = MERGE(1, 2, compInside(i))
+            IF ( oneSided .AND. side /= dSide )     CYCLE
             IF ( keep(side) == 0 )     THEN
                keep(side) = i
             ELSE IF ( compSize(i) > compSize(keep(side)) )     THEN
@@ -4431,6 +4901,10 @@
          DEALLOCATE( loopNodes, used )
          END DO
          IF ( nInLoops == 0 )     iFr(1) = 0
+         IF ( oneSided )     THEN
+            iFr(3 - dSide) = 0
+            fOut = fDom
+         END IF
 !
 !        ------------------------------------------------------------
 !        2. Nodes on the curve: a node at each feature (joint)
@@ -4469,6 +4943,7 @@
             total = total + 1
          END IF
          IF ( total < 4 )     THEN
+            plan % failure = PAVE_FAILED_TOO_FEW_ELEMENTS
             DEALLOCATE(seq)
             RETURN
          END IF
@@ -4507,12 +4982,16 @@
 !        ------------------------------------------------------------
 !
          maxN = 40*(nc + nF) + 100
-         ALLOCATE( sx(2,maxN,2), quads(4,maxN,2), newFront(4*nc,2) )
+         ALLOCATE( sx(2,maxN,2), quads(4,maxN,2), newFront(maxN,2) )
+         nQ   = 0
+         nNew = 0
          DO side = 1, 2
             DO m = 1, nc
                sx(:,m,side) = cx(:,sideCurveIndex(m, nc, side, ccw))
             END DO
-            nfr(side) = 0
+            nfr(side)  = 0
+            nAll(side) = nc
+            IF ( oneSided .AND. side /= dSide )     CYCLE
             IF ( iFr(side) > 0 )     THEN
                DO i = loopStart(iFr(side)), loopStart(iFr(side)+1) - 1
                   nfr(side) = nfr(side) + 1
@@ -4528,6 +5007,7 @@
                rowScale = 0.5_RP*rowScale
             END DO
             IF ( .NOT.ok )     THEN
+               plan % failure = PAVE_FAILED_ROW
                DEALLOCATE(seq)
                RETURN
             END IF
@@ -4540,10 +5020,12 @@
 !        -------------------------------------------
 !
          DO side = 1, 2
-            CALL FillBetweenLoops( sx(:,:,side), nAll(side), newFront(:,side), nNew(side), nc, nfr(side), &
+            IF ( oneSided .AND. side /= dSide )     CYCLE
+            CALL FillBetweenLoops( fillSizes, sx(:,:,side), nAll(side), newFront(:,side), nNew(side), nc, nfr(side), &
                                    quads(:,:,side), nQ(side), ok )
             IF ( ok )     CALL RemoveDoublets( sx(:,:,side), nc + nfr(side), nAll(side), quads(:,:,side), nQ(side) )
             IF ( .NOT.ok )     THEN
+               plan % failure = PAVE_FAILED_FILL
                DEALLOCATE(seq)
                RETURN
             END IF
@@ -4553,8 +5035,12 @@
 !        Plan
 !        ----
 !
-         plan % score = MIN(worstQuadQuality( sx(:,:,1), nc, nc + nfr(1), nAll(1), quads(:,:,1), nQ(1) ), &
-                            worstQuadQuality( sx(:,:,2), nc, nc + nfr(2), nAll(2), quads(:,:,2), nQ(2) ))
+         IF ( oneSided )     THEN
+            plan % score = worstQuadQuality( sx(:,:,dSide), nc, nc + nfr(dSide), nAll(dSide), quads(:,:,dSide), nQ(dSide) )
+         ELSE
+            plan % score = MIN(worstQuadQuality( sx(:,:,1), nc, nc + nfr(1), nAll(1), quads(:,:,1), nQ(1) ), &
+                               worstQuadQuality( sx(:,:,2), nc, nc + nfr(2), nAll(2), quads(:,:,2), nQ(2) ))
+         END IF
          plan % chain      => chain
          plan % chainID    =  seq(1) % node % bCurveChainID
          plan % nCurves    =  nCurves
@@ -4626,6 +5112,14 @@
                      curveNodes(m) % node => plan % seq(i) % node
                      x3 = plan % chain % positionAt(plan % cg(m))
                      curveNodes(m) % node % x = x3
+!
+!                    -------------------------------------------------
+!                    It is now on the curve. Otherwise it is taken for
+!                    a node near the curve and loses its curve labels
+!                    (unmarkNodesNearBoundaries)
+!                    -------------------------------------------------
+!
+                     curveNodes(m) % node % distToBoundary = 0.0_RP
                      EXIT
                   END IF
                END DO
@@ -4715,10 +5209,14 @@
 !        of the remaining mesh, which the row must not cross. A front node
 !        with an angle below wedgeAngle is the corner of one wedge quad
 !        (and the row nodes of its neighbors merge), unless noWedge is set
-!        for it, one above fanAngle gets three quads, the others two. New
+!        for it, one above fanAngle gets three quads, one above
+!        paveFan4Angle four (e.g. the trailing edge of an airfoil, where a
+!        fan of three has a kite in the middle that points along the
+!        wake), the others two. New
 !        nodes are appended to x; newFront lists the nodes of the new
 !        front, region on its left. If the row fails because a quad folds
 !        next to a wedge, foldedWedge is the corner of that wedge, else 0.
+!
 !        ---------------------------------------------------------------
 !
          REAL(KIND=RP) :: x(:,:), wedgeAngle, fanAngle, rowScale
@@ -4731,7 +5229,8 @@
 !        ---------------
 !
          REAL(KIND=RP), PARAMETER :: DEG = 180.0_RP/PI
-         INTEGER       :: typ(nf), rowIdx(nf), s1(nf), s2(nf), jn(nf)
+         INTEGER       :: typ(nf), rowIdx(nf), s1(nf), s2(nf), jn(nf), fa(nf), fb(nf)
+         REAL(KIND=RP) :: hj(nf)
          INTEGER       :: j, k, jp, jq, left, right, a1, a2, b1, b2
          REAL(KIND=RP) :: theta(nf), un(2), h, sp, dmin, phi, corners(2,4)
          INTEGER, EXTERNAL :: Loop
@@ -4757,6 +5256,40 @@
          END DO
          DO j = 1, nf
             IF ( typ(j) == SIDE_NODE .AND. theta(j) > fanAngle )     typ(j) = FAN3
+            IF ( typ(j) == FAN3 .AND. theta(j) > paveFan4Angle )                   typ(j) = FAN4
+         END DO
+!
+!        -----------
+!        Row heights
+!        -----------
+!
+         hj = 0.0_RP
+         DO j = 1, nf
+            IF ( typ(j) == IN_WEDGE )     CYCLE
+            jp = Loop(j-1,nf)
+            jq = Loop(j+1,nf)
+            sp = 0.5_RP*(NORM2(x(:,jq) - x(:,j)) + NORM2(x(:,j) - x(:,jp)))
+!
+!           ---------------------------------------------------------------
+!           The row must not reach the other side of a thin region, so its
+!           height is limited by the distance to the nearest other node. A
+!           node behind the front at j (on the right of the direction from
+!           jp to jq) is not counted. The row grows away from it. Across a
+!           thin body, e.g. near the trailing edge of an airfoil, it would
+!           pinch the row to the thickness of the body.
+!           ---------------------------------------------------------------
+!
+            dmin = HUGE(dmin)
+            un   = x(:,jq) - x(:,jp)
+            DO k = 1, nf
+               IF ( ABS(k - j) <= 1 .OR. ABS(k - j) >= nf - 1 )     CYCLE
+               IF ( un(2)*(x(1,j) - x(1,k)) + un(1)*(x(2,k) - x(2,j)) <= 0.0_RP )     CYCLE
+               dmin = MIN(dmin, NORM2(x(:,k) - x(:,j)))
+            END DO
+            DO k = nf + 1, nf + nfr
+               dmin = MIN(dmin, NORM2(x(:,k) - x(:,j)))
+            END DO
+            hj(j) = rowScale*MIN(0.8_RP*sp, 0.45_RP*dmin)
          END DO
 !
 !        ---------
@@ -4767,16 +5300,7 @@
             IF ( typ(j) == IN_WEDGE )     CYCLE
             jp = Loop(j-1,nf)
             jq = Loop(j+1,nf)
-            sp = 0.5_RP*(NORM2(x(:,jq) - x(:,j)) + NORM2(x(:,j) - x(:,jp)))
-            dmin = HUGE(dmin)
-            DO k = 1, nf
-               IF ( ABS(k - j) <= 1 .OR. ABS(k - j) >= nf - 1 )     CYCLE
-               dmin = MIN(dmin, NORM2(x(:,k) - x(:,j)))
-            END DO
-            DO k = nf + 1, nf + nfr
-               dmin = MIN(dmin, NORM2(x(:,k) - x(:,j)))
-            END DO
-            h  = rowScale*MIN(0.8_RP*sp, 0.45_RP*dmin)
+            h  = hj(j)
             un = (x(:,jq) - x(:,j))/NORM2(x(:,jq) - x(:,j))
             SELECT CASE ( typ(j) )
                CASE ( WEDGE )
@@ -4798,6 +5322,26 @@
                   nAll = nAll + 1
                   jn(j) = nAll
                   x(:,nAll) = x(:,j) + 1.4_RP*h*rotated(un, phi)
+               CASE ( FAN4 )
+!
+!                 Rays at a quarter, half and three quarters of the angle
+!                 and the far corners of the two middle quads between them
+!
+                  nAll = nAll + 1
+                  s2(j) = nAll
+                  x(:,nAll) = x(:,j) + h*rotated(un, theta(j)/(4.0_RP*DEG))
+                  nAll = nAll + 1
+                  fb(j) = nAll
+                  x(:,nAll) = x(:,j) + 1.4_RP*h*rotated(un, 3.0_RP*theta(j)/(8.0_RP*DEG))
+                  nAll = nAll + 1
+                  jn(j) = nAll
+                  x(:,nAll) = x(:,j) + h*rotated(un, theta(j)/(2.0_RP*DEG))
+                  nAll = nAll + 1
+                  fa(j) = nAll
+                  x(:,nAll) = x(:,j) + 1.4_RP*h*rotated(un, 5.0_RP*theta(j)/(8.0_RP*DEG))
+                  nAll = nAll + 1
+                  s1(j) = nAll
+                  x(:,nAll) = x(:,j) + h*rotated(un, 3.0_RP*theta(j)/(4.0_RP*DEG))
                CASE DEFAULT
                   phi  = theta(j)/(2.0_RP*DEG)
                   nAll = nAll + 1
@@ -4820,13 +5364,18 @@
             IF ( typ(j) == WEDGE )     CYCLE
             left  = rowIdx(j)
             right = rowIdx(jq)
-            IF ( typ(j)  == FAN3 )     left  = s2(j)
-            IF ( typ(jq) == FAN3 )     right = s1(jq)
+            IF ( typ(j)  == FAN3 .OR. typ(j)  == FAN4 )     left  = s2(j)
+            IF ( typ(jq) == FAN3 .OR. typ(jq) == FAN4 )     right = s1(jq)
             nQ = nQ + 1
             quads(:,nQ) = [j, jq, right, left]
             IF ( typ(jq) == FAN3 )     THEN
                nQ = nQ + 1
                quads(:,nQ) = [jq, s2(jq), jn(jq), s1(jq)]
+            ELSE IF ( typ(jq) == FAN4 )     THEN
+               nQ = nQ + 1
+               quads(:,nQ) = [jq, s2(jq), fb(jq), jn(jq)]
+               nQ = nQ + 1
+               quads(:,nQ) = [jq, jn(jq), fa(jq), s1(jq)]
             END IF
          END DO
 !
@@ -4838,6 +5387,12 @@
             IF ( typ(j) == FAN3 )     THEN
                CALL AppendUnique( newFront, nNew, s1(j) )
                CALL AppendUnique( newFront, nNew, jn(j) )
+               CALL AppendUnique( newFront, nNew, s2(j) )
+            ELSE IF ( typ(j) == FAN4 )     THEN
+               CALL AppendUnique( newFront, nNew, s1(j) )
+               CALL AppendUnique( newFront, nNew, fa(j) )
+               CALL AppendUnique( newFront, nNew, jn(j) )
+               CALL AppendUnique( newFront, nNew, fb(j) )
                CALL AppendUnique( newFront, nNew, s2(j) )
             ELSE
                CALL AppendUnique( newFront, nNew, rowIdx(j) )
@@ -5111,7 +5666,7 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE FillBetweenLoops( x, nAll, front, nFront, b0, nB, quads, nQ, ok )
+      SUBROUTINE FillBetweenLoops( sizes, x, nAll, front, nFront, b0, nB, quads, nQ, ok )
          IMPLICIT NONE
 !
 !        ---------------------------------------------------------------
@@ -5122,8 +5677,11 @@
 !        which are then split into quads. The shortest chords are tried
 !        first. Whether a pair of nodes can be joined by a chord
 !        (bridgeOK) is only checked when the pair is reached, and kept.
+!        With sizes, the element sizes away from the front and the loop
+!        are those of the quadtree grid (see chordSpacing).
 !        ---------------------------------------------------------------
 !
+         TYPE (QuadTreeSizes), POINTER :: sizes
          REAL(KIND=RP) :: x(:,:)
          INTEGER       :: nAll, nFront, b0, nB, nQ
          INTEGER       :: front(:), quads(:,:)
@@ -5135,17 +5693,17 @@
 !
          INTEGER, PARAMETER :: MAX_TRIES = 12
          INTEGER       :: i, j, nBr, t1, t2, i1, j1, i2, j2, di, dj, nAll0, nQ0, nTried, nFirst
-         INTEGER       :: nShort, nSorted
+         INTEGER       :: nShort, nSorted, relax
          INTEGER       :: brI(nFront*nB), brJ(nFront*nB), order(nFront*nB), bridgeState(nFront*nB)
          INTEGER, ALLOCATABLE :: shortPairs(:)
-         REAL(KIND=RP) :: shortLen, brLen(nFront*nB)
+         REAL(KIND=RP) :: shortLen, brLen(nFront*nB), lenUnit
          INTEGER       :: nChords(SIZE(x,2))
          INTEGER, EXTERNAL :: Loop
 
          ok      = .FALSE.
          nChords = 0
          IF ( nB == 0 )     THEN
-            CALL SplitFill( x, nAll, front(1:nFront), nFront, quads, nQ, ok, nChords )
+            CALL SplitFill( sizes, x, nAll, front(1:nFront), nFront, quads, nQ, ok, nChords )
             RETURN
          END IF
 !
@@ -5153,7 +5711,11 @@
 !        All pairs of a front and a loop node, shortest first. Pairs
 !        of the same length keep their order (front node, then loop
 !        node), so the chords are tried in the same order as when the
-!        valid ones are found first and then sorted.
+!        valid ones are found first and then sorted. The lengths are
+!        rounded to a small fraction of the longest one first: pairs that
+!        are mirror images in a symmetric region have the same length
+!        up to rounding, and the rounding error must not decide which is
+!        tried first.
 !        ----------------------------------------------------------
 !
          nBr = 0
@@ -5165,6 +5727,8 @@
                brLen(nBr) = NORM2(x(:,b0+j) - x(:,front(i)))
             END DO
          END DO
+         lenUnit = LENGTH_TIE_TOLERANCE*MAX(MAXVAL(brLen(1:nBr)), TINY(lenUnit))
+         brLen(1:nBr) = ANINT(brLen(1:nBr)/lenUnit)
 !
 !        -------------------------------------------------------------
 !        The search nearly always ends among the short pairs. Sort first
@@ -5193,38 +5757,54 @@
 
          nAll0  = nAll
          nQ0    = nQ
-         nTried = 0
-         nFirst = 0
-         DO t1 = 1, nBr
-            IF ( t1 > nSorted )     THEN
-               CALL StableSortByKey( brLen(1:nBr), order(1:nBr) )
-               nSorted = nBr
-            END IF
-            i1 = brI(order(t1))
-            j1 = brJ(order(t1))
-            IF ( .NOT.isBridge( bridgeState(order(t1)), x, front, nFront, b0, nB, i1, j1 ) )     CYCLE
-            nFirst = nFirst + 1
-            IF ( nFirst > MAX_TRIES )     EXIT
-            DO t2 = 1, nBr
-               IF ( t2 > nSorted )     THEN
+!
+!        -------------------------------------------------------------
+!        The two chords should split both the front and the loop about
+!        in half, so each must be at least a quarter of the nodes away
+!        from the other on both. When the front has many more nodes in
+!        a part away from the loop (a narrow channel whose elements the
+!        band has removed), no pair near the loop is that far apart on
+!        the front. Then try again with only the loop split in half.
+!        -------------------------------------------------------------
+!
+         DO relax = 1, 2
+            nTried = 0
+            nFirst = 0
+            DO t1 = 1, nBr
+               IF ( t1 > nSorted )     THEN
                   CALL StableSortByKey( brLen(1:nBr), order(1:nBr) )
                   nSorted = nBr
                END IF
-               i2 = brI(order(t2))
-               j2 = brJ(order(t2))
-               di = MODULO(i2 - i1, nFront)
-               dj = MODULO(j2 - j1, nB)
-               IF ( di < nFront/4 .OR. di > (3*nFront)/4 )     CYCLE
-               IF ( dj < nB/4 .OR. dj > (3*nB)/4 )     CYCLE
-               IF ( .NOT.isBridge( bridgeState(order(t2)), x, front, nFront, b0, nB, i2, j2 ) )     CYCLE
-               IF ( segmentsCross(x(:,front(i2)), x(:,b0+j2), x(:,front(i1)), x(:,b0+j1)) )     CYCLE
-               nAll    = nAll0
-               nQ      = nQ0
-               nChords = 0
-               CALL FillWithTwoChords( x, nAll, front, nFront, b0, nB, i1, j1, i2, j2, quads, nQ, ok, nChords )
-               IF ( ok )     RETURN
-               nTried = nTried + 1
-               IF ( nTried >= MAX_TRIES )     EXIT
+               i1 = brI(order(t1))
+               j1 = brJ(order(t1))
+               IF ( .NOT.isBridge( bridgeState(order(t1)), x, front, nFront, b0, nB, i1, j1 ) )     CYCLE
+               nFirst = nFirst + 1
+               IF ( nFirst > MAX_TRIES )     EXIT
+               DO t2 = 1, nBr
+                  IF ( t2 > nSorted )     THEN
+                     CALL StableSortByKey( brLen(1:nBr), order(1:nBr) )
+                     nSorted = nBr
+                  END IF
+                  i2 = brI(order(t2))
+                  j2 = brJ(order(t2))
+                  di = MODULO(i2 - i1, nFront)
+                  dj = MODULO(j2 - j1, nB)
+                  IF ( relax == 1 )     THEN
+                     IF ( di < nFront/4 .OR. di > (3*nFront)/4 )     CYCLE
+                  ELSE
+                     IF ( di < 2 .OR. di > nFront - 2 )     CYCLE
+                  END IF
+                  IF ( dj < nB/4 .OR. dj > (3*nB)/4 )     CYCLE
+                  IF ( .NOT.isBridge( bridgeState(order(t2)), x, front, nFront, b0, nB, i2, j2 ) )     CYCLE
+                  IF ( segmentsCross(x(:,front(i2)), x(:,b0+j2), x(:,front(i1)), x(:,b0+j1)) )     CYCLE
+                  nAll    = nAll0
+                  nQ      = nQ0
+                  nChords = 0
+                  CALL FillWithTwoChords( sizes, x, nAll, front, nFront, b0, nB, i1, j1, i2, j2, quads, nQ, ok, nChords )
+                  IF ( ok )     RETURN
+                  nTried = nTried + 1
+                  IF ( nTried >= MAX_TRIES )     EXIT
+               END DO
             END DO
          END DO
          nAll = nAll0
@@ -5348,19 +5928,21 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE FillWithTwoChords( x, nAll, front, nFront, b0, nB, i1, j1, i2, j2, quads, nQ, ok, nChords )
+      SUBROUTINE FillWithTwoChords( sizes, x, nAll, front, nFront, b0, nB, i1, j1, i2, j2, quads, nQ, ok, nChords )
          IMPLICIT NONE
 !
 !        ---------------------------------------------------------------
 !        Cut the region between the front and the loop along the chords
 !        front(i1)-loop(j1) and front(i2)-loop(j2), with nodes spaced like
-!        the front and loop edges at the chord ends and the parity that
-!        makes both polygons even, and split both polygons into quads.
+!        the front and loop edges at the chord ends and like the quadtree
+!        grid in between (chordSpacing), with the parity that makes both
+!        polygons even, and split both polygons into quads.
 !        Polygon 1: front i1 -> i2, chord 2, loop j2 -> j1, chord 1.
 !        Polygon 2: front i2 -> i1, chord 1 back, loop j1 -> j2, chord 2
 !        back.
 !        ---------------------------------------------------------------
 !
+         TYPE (QuadTreeSizes), POINTER :: sizes
          REAL(KIND=RP) :: x(:,:)
          INTEGER       :: nAll, nFront, b0, nB, i1, j1, i2, j2, nQ
          INTEGER       :: front(:), quads(:,:), nChords(:)
@@ -5372,45 +5954,41 @@
 !
          INTEGER       :: k1, k2, c, n1, n2, kChord1, kChord2
          INTEGER       :: poly1(2*(nFront + nB) + 200), poly2(2*(nFront + nB) + 200)
-         REAL(KIND=RP) :: len1, len2, h1, h2
+         REAL(KIND=RP) :: steps1, steps2, hFront, hLoop
+         REAL(KIND=RP) :: cnt1(0:CHORD_SAMPLES), cnt2(0:CHORD_SAMPLES)
          INTEGER, EXTERNAL :: Loop
-
-         len1 = NORM2(x(:,b0+j1) - x(:,front(i1)))
-         len2 = NORM2(x(:,b0+j2) - x(:,front(i2)))
 !
 !        -------------------------------------------------------------
 !        Node spacing on each chord: the mean length of the front and
-!        loop edges at its ends
+!        of the loop edges at its ends, graded to the size of the
+!        quadtree grid between them. Chord 1 runs from the loop to the
+!        front, chord 2 from the front to the loop.
 !        -------------------------------------------------------------
 !
-         h1 = 0.25_RP*( NORM2(x(:,front(Loop(i1+1,nFront))) - x(:,front(i1)))      &
-                      + NORM2(x(:,front(i1)) - x(:,front(Loop(i1-1,nFront))))      &
-                      + NORM2(x(:,b0+Loop(j1+1,nB)) - x(:,b0+j1))                  &
-                      + NORM2(x(:,b0+j1) - x(:,b0+Loop(j1-1,nB))) )
-         h2 = 0.25_RP*( NORM2(x(:,front(Loop(i2+1,nFront))) - x(:,front(i2)))      &
-                      + NORM2(x(:,front(i2)) - x(:,front(Loop(i2-1,nFront))))      &
-                      + NORM2(x(:,b0+Loop(j2+1,nB)) - x(:,b0+j2))                  &
-                      + NORM2(x(:,b0+j2) - x(:,b0+Loop(j2-1,nB))) )
-         k1 = MAX(0, NINT(len1/h1) - 1)
-         k2 = MAX(0, NINT(len2/h2) - 1)
+         hFront = 0.5_RP*( NORM2(x(:,front(Loop(i1+1,nFront))) - x(:,front(i1)))   &
+                         + NORM2(x(:,front(i1)) - x(:,front(Loop(i1-1,nFront)))) )
+         hLoop  = 0.5_RP*( NORM2(x(:,b0+Loop(j1+1,nB)) - x(:,b0+j1))               &
+                         + NORM2(x(:,b0+j1) - x(:,b0+Loop(j1-1,nB))) )
+         steps1 = chordSpacing( sizes, x(:,b0+j1), x(:,front(i1)), hLoop, hFront, cnt1 )
+         hFront = 0.5_RP*( NORM2(x(:,front(Loop(i2+1,nFront))) - x(:,front(i2)))   &
+                         + NORM2(x(:,front(i2)) - x(:,front(Loop(i2-1,nFront)))) )
+         hLoop  = 0.5_RP*( NORM2(x(:,b0+Loop(j2+1,nB)) - x(:,b0+j2))               &
+                         + NORM2(x(:,b0+j2) - x(:,b0+Loop(j2-1,nB))) )
+         steps2 = chordSpacing( sizes, x(:,front(i2)), x(:,b0+j2), hFront, hLoop, cnt2 )
+         k1 = MAX(0, NINT(steps1) - 1)
+         k2 = MAX(0, NINT(steps2) - 1)
          n1 = MODULO(i2 - i1, nFront) + 1 + MODULO(j1 - j2, nB) + 1 + k1 + k2
          IF ( MODULO(n1, 2) /= 0 )     THEN
-            IF ( len2/h2 - 1.0_RP > k2 .OR. k2 == 0 )     THEN
+            IF ( steps2 - 1.0_RP > k2 .OR. k2 == 0 )     THEN
                k2 = k2 + 1
             ELSE
                k2 = k2 - 1
             END IF
          END IF
          kChord1 = nAll
-         DO c = 1, k1
-            nAll = nAll + 1
-            x(:,nAll) = x(:,b0+j1) + c*(x(:,front(i1)) - x(:,b0+j1))/(k1 + 1)
-         END DO
+         CALL AddChordNodes( x, nAll, x(:,b0+j1), x(:,front(i1)), cnt1, k1 )
          kChord2 = nAll
-         DO c = 1, k2
-            nAll = nAll + 1
-            x(:,nAll) = x(:,front(i2)) + c*(x(:,b0+j2) - x(:,front(i2)))/(k2 + 1)
-         END DO
+         CALL AddChordNodes( x, nAll, x(:,front(i2)), x(:,b0+j2), cnt2, k2 )
 
          n1 = 0
          DO c = 0, MODULO(i2 - i1, nFront)
@@ -5448,27 +6026,38 @@
             poly2(n2) = kChord2 + c
          END DO
 
-         CALL SplitFill( x, nAll, poly1(1:n1), n1, quads, nQ, ok, nChords )
+         CALL SplitFill( sizes, x, nAll, poly1(1:n1), n1, quads, nQ, ok, nChords )
          IF ( .NOT.ok )     RETURN
-         CALL SplitFill( x, nAll, poly2(1:n2), n2, quads, nQ, ok, nChords )
+         CALL SplitFill( sizes, x, nAll, poly2(1:n2), n2, quads, nQ, ok, nChords )
 
       END SUBROUTINE FillWithTwoChords
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE InterfaceCurveSizes( sizer, xs, nS, nPer, nCurves, turnMax, xOther, nOther, hs, hBand, isFeature )
+      SUBROUTINE InterfaceCurveSizes( sizer, sizes, oneSided, xs, nS, nPer, nCurves, turnMax, xOther, nOther, hs, hBand, isFeature )
          IMPLICIT NONE
 !
 !        ---------------------------------------------------------------
-!        Element sizes along a closed interface curve sampled at xs, taken
-!        from the curve geometry rather than from the background mesh.
-!        The features are the joints of the chain. Each curve of the chain
-!        is smooth, so a tight bend inside a curve is not a corner: its
-!        turning sets the size like any other. The size is the smallest of
+!        Element sizes along a closed curve sampled at xs. The features
+!        are the joints of the chain. Each curve of the chain is smooth,
+!        so a tight bend inside a curve is not a corner. The size is the
+!        smallest of
+!          - for an outer or inner boundary (oneSided), the size of the
+!            cell of the quadtree grid at the curve. The sizer refined the
+!            sizes for its base size, centers, lines, and the curvature of
+!            and distances between the boundary curves, so the paving
+!            follows the strategy of the sizes, like the elements it
+!            replaces,
+!          - the size with turnMax turning per element, where the turning
+!            is measured between features so a corner does not shrink it.
+!            For an interface, these sizes taken from the curve geometry
+!            are coarser than the sizes where curves are close. For an
+!            outer or inner boundary they only refine where a tight bend
+!            falls inside a cell, e.g., the nose of an airfoil, and never
+!            below paveBoundaryMinSizeFraction of the cell size, so that
+!            a sharp joint does not get rings of tiny elements,
 !          - the sizer's control size (base size, centers and lines),
 !            limited so that minNumberOfElementsInsideArea fit across,
-!          - the size with turnMax turning per element, where the turning
-!            is measured between features so a corner does not shrink it,
 !          - the distance, over SELF_CLOSE_FACTOR, to a part of the
 !            curve that is near in space but far along the curve, unless
 !            the two are the legs of one corner. Such a strip or slot
@@ -5480,7 +6069,9 @@
 !        then graded.
 !        ---------------------------------------------------------------
 !
-         TYPE(MeshSizer), POINTER :: sizer
+         TYPE(MeshSizer)    , POINTER :: sizer
+         TYPE (QuadTreeSizes), TARGET  :: sizes
+         LOGICAL       :: oneSided
          INTEGER       :: nS, nPer, nCurves, nOther
          REAL(KIND=RP) :: xs(2,nS), turnMax, xOther(2,*), hs(nS), hBand(nS)
          LOGICAL       :: isFeature(nS)
@@ -5497,6 +6088,7 @@
          INTEGER       :: i, j, k, iter, stride, nFeatures, kFwd, kBack
          INTEGER       :: featureCount(0:nS), stepsForward(nS), stepsBack(nS)
          REAL(KIND=RP) :: turnBefore(0:nS)
+         INTEGER       :: leafGrid
          INTEGER, EXTERNAL :: Loop
 
          arc(1) = 0.0_RP
@@ -5510,14 +6102,21 @@
             absTurn(i) = ABS(ATAN2(cross2(u,v), DOT_PRODUCT(u,v)))
          END DO
 !
-!        ----------------------------------
-!        Control size and the area limit
-!        ----------------------------------
+!        --------------------------------------------------------------
+!        Control size and the area limit. For an outer or inner
+!        boundary, also the size of the quadtree grid at the curve: the
+!        elements there had that size before the band was removed, and
+!        the fill inside grades to it. The sizer refined the sizes with
+!        the smallest size it asks for in each cell, so the cell size
+!        honors all its sizes without asking it again here.
+!        --------------------------------------------------------------
 !
-         aSize = MINVAL(MAXVAL(xs, DIM = 2) - MINVAL(xs, DIM = 2))/minNumberOfElementsInsideArea
+         aSize    = MINVAL(MAXVAL(xs, DIM = 2) - MINVAL(xs, DIM = 2))/minNumberOfElementsInsideArea
+         leafGrid = 0
          DO i = 1, nS
             x3 = [xs(1,i), xs(2,i), 0.0_RP]
             hBase(i) = MIN(controlSize(sizer, x3), aSize)
+            IF ( oneSided )     hBase(i) = MIN(hBase(i), quadTreeSizeAt(sizes, xs(:,i), leafGrid))
          END DO
 !
 !        ---------------------------------
@@ -5544,7 +6143,9 @@
 !        ---------------------------------------------------------------
 !        Curvature: the turning over a window one size long, not crossing
 !        a feature, sets the size to turnMax per element. The window ends
-!        are found by bisection and the turning in it from its sums.
+!        are found by bisection and the turning in it from its sums. For
+!        an outer or inner boundary, the size stays at least
+!        paveBoundaryMinSizeFraction of the quadtree size.
 !        ---------------------------------------------------------------
 !
          turnBefore(0) = 0.0_RP
@@ -5573,6 +6174,7 @@
                covered = dFwd + dBack
                IF ( turnSum > 0.0_RP .AND. covered > 0.0_RP )     THEN
                   hNew(i) = MIN(hBase(i), turnMax*covered/turnSum)
+                  IF ( oneSided )     hNew(i) = MAX(hNew(i), paveBoundaryMinSizeFraction*hBase(i))
                ELSE
                   hNew(i) = hBase(i)
                END IF

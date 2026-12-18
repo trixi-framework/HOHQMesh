@@ -104,7 +104,6 @@
          INTEGER                    , ALLOCATABLE :: boundaryCurveMap(:) ! Tells which chain a curve is in
          INTEGER, DIMENSION(:)      , ALLOCATABLE :: curveType           ! Either a boundary or an interface
          TYPE(CurveAndChain)        , ALLOCATABLE :: curveForID(:)       ! Built on the first curveWithID
-         LOGICAL                                  :: interfacePaving     ! paving = ON/OFF in INTERFACE_BOUNDARIES
 !
 !        ========
          CONTAINS
@@ -142,7 +141,6 @@
          self % numberOfOuterCurves         =  0
          self % numberOfInnerCurves         =  0
          self % numberOfInterfaceCurves     =  0
-         self % interfacePaving             = .TRUE.
 
          IF( .NOT.ASSOCIATED(modelDict)) RETURN
          CALL constructModelFromDictionary( self, modelDict )
@@ -271,6 +269,7 @@
 
             obj               => modelDict % objectForKey(key = OUTER_BOUNDARY_BLOCK_KEY)
             outerBoundaryDict => valueDictionaryFromObject(obj)
+            CALL WarnObsoletePavingKey( outerBoundaryDict, OUTER_BOUNDARY_BLOCK_KEY )
 
             CALL ConstructOuterBoundary( self, outerBoundaryDict )
             IF(ReturnOnFatalError())     RETURN
@@ -289,6 +288,7 @@
 
             obj                 => modelDict % objectForKey(key = INNER_BOUNDARIES_BLOCK_KEY)
             innerBoundariesDict => valueDictionaryFromObject(obj)
+            CALL WarnObsoletePavingKey( innerBoundariesDict, INNER_BOUNDARIES_BLOCK_KEY )
             obj                 => innerBoundariesDict % objectForKey(key = "LIST")
             innerBoundariesList => linkedListFromObject(obj)
 
@@ -306,16 +306,13 @@
 !        Import interface boundaries, if any
 !        -----------------------------------
 !
-!        Paving is ON (set in initWithContentsOfDictionary) unless the
-!        INTERFACE_BOUNDARIES block switches it off.
-!
          IF ( modelDict% containsKey(key = INTERFACE_BOUNDARIES_BLOCK_KEY) )     THEN
             ALLOCATE( self % interfaceBoundaries )
             CALL self % interfaceBoundaries % init()
 
             obj                 => modelDict % objectForKey(key = INTERFACE_BOUNDARIES_BLOCK_KEY)
             innerBoundariesDict => valueDictionaryFromObject(obj)
-            CALL SetInterfacePaving( self, innerBoundariesDict )
+            CALL WarnObsoletePavingKey( innerBoundariesDict, INTERFACE_BOUNDARIES_BLOCK_KEY )
 
             obj                 => innerBoundariesDict % objectForKey(key = "LIST")
             innerBoundariesList => linkedListFromObject(obj)
@@ -393,18 +390,14 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE SetInterfacePaving( self, interfaceBoundariesDict )
+      SUBROUTINE WarnObsoletePavingKey( boundaryDict, blockName )
 !
-!        Reads the optional paving switch, which must come before the
-!        first chain or curve in the block:
-!
-!         \begin{INTERFACE_BOUNDARIES}
-!            paving = ON OR OFF (optional, default ON)
-!            \begin{CHAIN}
-!            ...
-!         \end{INTERFACE_BOUNDARIES}
-!
-!        The switch applies to all interface chains of the model.
+!        -------------------------------------------------------
+!        The paving key of the OUTER_BOUNDARY, INNER_BOUNDARIES
+!        and INTERFACE_BOUNDARIES blocks is no longer used: all
+!        chains are paved, with a fallback where paving fails.
+!        Old control files still run, with a warning.
+!        -------------------------------------------------------
 !
          IMPLICIT NONE
 !
@@ -412,32 +405,24 @@
 !        Arguments
 !        ---------
 !
-         CLASS(SMModel)                    :: self
-         CLASS(FTValueDictionary), POINTER :: interfaceBoundariesDict
+         CLASS(FTValueDictionary), POINTER :: boundaryDict
+         CHARACTER(LEN=*)                  :: blockName
 !
 !        ---------------
 !        Local variables
 !        ---------------
 !
-         CHARACTER(LEN=LINE_LENGTH) :: str
+         CHARACTER(LEN=LINE_LENGTH) :: msg
 
-         IF ( .NOT. interfaceBoundariesDict % containsKey(key = PAVING_KEY) )     RETURN
+         IF ( .NOT. boundaryDict % containsKey(key = PAVING_KEY) )     RETURN
 
-         str = interfaceBoundariesDict % stringValueForKey(key             = PAVING_KEY, &
-                                                           requestedLength = LINE_LENGTH)
-         SELECT CASE ( TRIM(ADJUSTL(str)) )
-            CASE ( "ON" )
-               self % interfacePaving = .TRUE.
-            CASE ( "OFF" )
-               self % interfacePaving = .FALSE.
-            CASE DEFAULT
-               CALL ThrowErrorExceptionOfType(poster = "SetInterfacePaving",                                 &
-                                              msg    = "Unknown value for paving in INTERFACE_BOUNDARIES: " &
-                                                       // TRIM(str) // ". Use ON or OFF. Using ON.",        &
-                                              typ    = FT_ERROR_WARNING)
-         END SELECT
+         msg = "The paving key in " // TRIM(blockName) // " is no longer used and "   // &
+               "can be removed. All curves are paved, with a fallback where paving fails."
+         CALL ThrowErrorExceptionOfType(poster = "WarnObsoletePavingKey", &
+                                        msg    = msg,                     &
+                                        typ    = FT_ERROR_WARNING)
 
-      END SUBROUTINE SetInterfacePaving
+      END SUBROUTINE WarnObsoletePavingKey
 !
 !////////////////////////////////////////////////////////////////////////
 !

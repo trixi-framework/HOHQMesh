@@ -1,13 +1,13 @@
 % =====================================================================================
 %
 %   This is a template for a HOHQMesh control file that includes all of the
-%   options. 
+%   options.
 %
 %   Blank lines and those that start with % are ignored. Indentation is also
 %   ignored.
 %
 %   Ordering of blocks is unimportant.
-%   Ordering or keys (lines in blocks) is unimportant
+%   Ordering of keys (lines in blocks) is unimportant
 %   Curve chains must be defined in order, and curves must connect.
 %   Spaces are significant in keys
 %
@@ -16,17 +16,17 @@
 
 \begin{CONTROL_INPUT}
 %
-%  Plot and stats file names can be "none" if no output is desired. 
+%  Plot and stats file names can be "none" if no output is desired.
 %
    \begin{RUN_PARAMETERS}
-      mesh file name   = 
-      plot file name   = 
-      stats file name  = 
-      mesh file format = ISM OR ISM-v2
+      mesh file name   =
+      plot file name   =
+      stats file name  =
+      mesh file format = ISM OR ISM-v2 OR ISM-MM OR ABAQUS
       polynomial order = 6
       plot file format = skeleton OR sem
    \end{RUN_PARAMETERS}
-   
+
    \begin{BACKGROUND_GRID}
        x0 = [ ,  ,0.0]
        dx = [ ,  ,1.0]
@@ -37,38 +37,56 @@
 %
    \begin{BACKGROUND_GRID}
       background grid size = [ , ,0]
-   \end{BACKGROUND_GRID} 
+   \end{BACKGROUND_GRID}
 
    \begin{REFINEMENT_REGIONS}
 
        \begin{REFINEMENT_CENTER}
-          type = smooth
+          type = smooth (Preferred) OR sharp
           x0   = [ , , 0.0]
-          h    =  
-          w    =  
+          h    =
+          w    =
       \end{REFINEMENT_CENTER}
 
        \begin{REFINEMENT_LINE}
-          type = nonsmooth OR smooth
+          type = smooth (Preferred) OR sharp
           x0   = [ , , 0.0]
           x1   = [ , , 0.0]
-          h    =  
-          w    =  
+          h    =
+          w    =
        \end{REFINEMENT_LINE}
 
     \end{REFINEMENT_REGIONS}
 
    \begin{SPRING_SMOOTHER}
-      smoothing            = ON (Optional)
-      smoothing type       = LinearAndCrossBarSpring (Preferred)
+      smoothing            = ON OR OFF (Optional)
+      smoothing type       = LinearAndCrossBarSpring (Preferred) OR LinearSpring
       number of iterations = 30
+      spring constant      = 1.0 (Optional)
+      mass                 = 1.0 (Optional)
+      rest length          = 0.0 (Optional)
+      damping coefficient  = 5.0 (Optional)
+      time step            = 0.1 (Optional)
    \end{SPRING_SMOOTHER}
+%
+%   Optional transformations of the 2D mesh. If both are present,
+%   the rotation is done first, then the scaling (in x and y only)
+%
+   \begin{ROTATION_TRANSFORM}
+      translation = [ , , 0.0] (the point about which the mesh is rotated)
+      direction   = [ , , ] (the z axis is turned onto this direction)
+   \end{ROTATION_TRANSFORM}
+
+   \begin{SCALE_TRANSFORM}
+      origin       = [ , , 0.0]
+      scale factor =
+   \end{SCALE_TRANSFORM}
 %
 %   Add the following for 3D
 %
     \begin{SWEEP_ALONG_CURVE}
-      algorithm                = Hanson 
-      subdivisions per segment = 
+      algorithm                = Hanson
+      subdivisions per segment =
       start surface name       =
       end surface name         =
    \end{SWEEP_ALONG_CURVE}
@@ -77,8 +95,8 @@
 %
     \begin{SIMPLE_ROTATION}
       direction             = 1 OR 2 OR 3
-      rotation angle factor = 
-      subdivisions          = 
+      rotation angle factor =
+      subdivisions          =
       start surface name    =
       end surface name      =
    \end{SIMPLE_ROTATION}
@@ -87,17 +105,23 @@
 %
     \begin{SIMPLE_EXTRUSION}
       direction          = 1 OR 2 OR 3
-      height             = 
-      subdivisions       = 
+      height             =
+      subdivisions       =
       start surface name =
       end surface name   =
    \end{SIMPLE_EXTRUSION}
 
 \end{CONTROL_INPUT}
 %
-% ================================================================================== 
+% ==================================================================================
 %
 \begin{MODEL}
+%
+%   *** MATERIAL NAMES (for the ISM-MM format) ***
+%
+    \begin{MATERIALS}
+       background material name =
+    \end{MATERIALS}
 %
 %   *** OUTER BOUNDARY DESCRIPTION ***
 %
@@ -105,8 +129,8 @@
 
         \begin{PARAMETRIC_EQUATION_CURVE}
            name =
-           xEqn = x(t) = 
-           yEqn = y(t) = 
+           xEqn = x(t) =
+           yEqn = y(t) =
            zEqn = z(t) = 0.0
         \end{PARAMETRIC_EQUATION_CURVE}
 
@@ -114,9 +138,9 @@
           name        =
           units       = degrees OR radians (Optional)
           center      = [ ,  ,0.0]
-          radius      =  
-          start angle =  
-          end angle   =  
+          radius      =
+          start angle =
+          end angle   =
        \end{CIRCULAR_ARC}
 
        \begin{END_POINTS_LINE}
@@ -139,28 +163,21 @@
        \end{SPLINE_CURVE}
 
        \begin{ELLIPTIC_ARC}
-	   name    =
-	   center  = [ , ,0.0]
-	   xRadius =  
-	   yRadius =  
-	   start angle =  
-	   end angle = 
-	   units = degrees OR radians
-	   rotation = 
-	\end{ELLIPTIC_ARC}
+	      name    =
+	      center  = [ , ,0.0]
+	      xRadius =
+	      yRadius =
+	      start angle =
+	      end angle =
+	      units = degrees OR radians
+	      rotation =
+	    \end{ELLIPTIC_ARC}
 
      \end{OUTER_BOUNDARY}
 %
 %   *** INNER BOUNDARY DESCRIPTIONS ***
 %
     \begin{INNER_BOUNDARIES}
-
-       \begin{CHAIN}
-          name =
-%
-%	  Add curves as in outer boundary
-%
-       \end{CHAIN}
 
        \begin{CHAIN}
           name =
@@ -185,31 +202,71 @@
        \end{CHAIN}
 %
 %      Add as many chains as inner boundaries
-%      
+%
     \end{INNER_BOUNDARIES}
+
+%
+%   *** INTERFACE BOUNDARY DESCRIPTIONS ***
+%
+    \begin{INTERFACE_BOUNDARIES}
+
+       \begin{CHAIN}
+          name          =
+          material name = (Optional, default is the chain name)
+%
+%	  Add curves as in outer boundary
+%
+       \end{CHAIN}
+
+%
+%      Boundary optimized curve, can also be
+%      placed in outer boundary
+%
+       \begin{CHAIN}
+          name =
+          optimize =
+          tolerance =
+          continuity =
+          connect =
+%
+%	  Add curves as in outer boundary
+%
+       \end{CHAIN}
+%
+%      Add as many chains as inner boundaries
+%
+    \end{INTERFACE_BOUNDARIES}
+
 %
 %    *** For 3D sweeping ***
 %
      \begin{SWEEP_CURVE}
         \begin{PARAMETRIC_EQUATION_CURVE}
-           name = 
-           xEqn = x(t) = 
-           yEqn = y(t) = 
-           zEqn = z(t) = 
+           name =
+           xEqn = x(t) =
+           yEqn = y(t) =
+           zEqn = z(t) =
          \end{PARAMETRIC_EQUATION_CURVE}
       \end{SWEEP_CURVE}
 
       \begin{SWEEP_SCALE_FACTOR}
            \begin{PARAMETRIC_EQUATION}
-              eqn = r(t) = 
+              eqn = r(t) =
            \end{PARAMETRIC_EQUATION}
       \end{SWEEP_SCALE_FACTOR}
 %
 %   *** For topography ***
 %
     \begin{TOPOGRAPHY}
-       eqn = f(x,y) = 
+       eqn    = f(x,y) =
+       sizing = ON OR OFF (Optional)
+    \end{TOPOGRAPHY}
+%
+%   OR
+%
+    \begin{TOPOGRAPHY}
+       data file = path/to/gridded_data.txt
+       sizing    = ON OR OFF (Optional)
     \end{TOPOGRAPHY}
 
 \end{MODEL}
-

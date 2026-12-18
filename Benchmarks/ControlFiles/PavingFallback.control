@@ -1,8 +1,8 @@
 %
 % ---------------------------------------------------------------------
 % Not a benchmark: an interface chain that interface paving cannot pave,
-% used by Utilities/exercisecommandlineargs to check that -verbose
-% reports the fallback. The left side of the square Square is only
+% used by Utilities/exercisecommandlineargs to check that the fallback
+% is reported with a warning. The left side of the square Square is only
 % 0.005, a fifth of a background grid cell, from the left side of the
 % background grid. The paving row outside the square has no room
 % there, so filling between it and the remaining elements fails for

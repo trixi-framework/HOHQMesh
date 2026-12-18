@@ -34,7 +34,8 @@
 !////////////////////////////////////////////////////////////////////////
       Module ProjectInputTestsModule
       USE SMConstants
-      USE ProgramGlobals           , ONLY : A_OK_ERROR_CODE, BASIC_MESH_FORMAT, BASIC_PLUS_EDGES_FORMAT, ISM
+      USE ProgramGlobals           , ONLY : A_OK_ERROR_CODE, BASIC_MESH_FORMAT, BASIC_PLUS_EDGES_FORMAT, ISM, &
+                                         ISM2, ISM_MM, ABAQUS
       USE FTAssertions
       USE FTObjectClass
       USE FTValueDictionaryClass
@@ -45,7 +46,7 @@
       USE SMChainedCurveClass
       USE SMMeshObjectsModule
       USE MeshProjectClass
-      USE MeshGenerationMethods    , ONLY : GenerateQuadMesh
+      USE MeshGenerationMethods    , ONLY : GenerateQuadMesh, ReportPavingFailures
       USE MeshController3D         , ONLY : Check3DMeshParametersIntegrity
       USE SMTopographyFromFileClass, ONLY : SMTopographyFromFile, releaseDFTopography
       USE ProgramGlobals           , ONLY : BBOX_TOP, BBOX_LEFT, BBOX_BOTTOM, BBOX_RIGHT
@@ -327,8 +328,9 @@
 !
 !     ---------------------------------------------------------------
 !     Options that are read without an error: the less common mesh
-!     and plot file formats, unknown formats (they fall back to the
-!     defaults ISM and sem), and sharp refinement regions
+!     and plot file formats, format names in any case, unknown
+!     formats (they warn and fall back to ISM and sem), and sharp
+!     refinement regions
 !     ---------------------------------------------------------------
 !
          IMPLICIT NONE
@@ -340,7 +342,14 @@
 
          CALL CheckFileFormats("Basic"         , "skeleton"    , BASIC_MESH_FORMAT      , SKELETON_FORMAT)
          CALL CheckFileFormats("BasicWithEdges", "sem"         , BASIC_PLUS_EDGES_FORMAT, SEM_FORMAT)
-         CALL CheckFileFormats("NoSuchFormat"  , "NoSuchFormat", ISM                    , SEM_FORMAT)
+         CALL CheckFileFormats("ISM-v2"        , "skeleton"    , ISM2                   , SKELETON_FORMAT)
+         CALL CheckFileFormats("ISM-V2"        , "SEM"         , ISM2                   , SEM_FORMAT)
+         CALL CheckFileFormats("Ism-Mm"        , "Skeleton"    , ISM_MM                 , SKELETON_FORMAT)
+         CALL CheckFileFormats("abaqus"        , "sem"         , ABAQUS                 , SEM_FORMAT)
+         CALL CheckFileFormats("ism-v1"        , "skeleton"    , ISM                    , SKELETON_FORMAT)
+         CALL CheckFileFormats("NoSuchFormat"  , "NoSuchFormat", ISM                    , SEM_FORMAT,      &
+                               [CHARACTER(LEN=LL) :: "Unknown mesh file format NoSuchFormat. Using ISM.", &
+                                                     "Unknown plot file format NoSuchFormat. Using sem."])
 
          CALL ClearExceptions
          CALL BuildProjectFromText([controlInputText([runParametersText("ISM"), backgroundGridText(), &
@@ -357,15 +366,139 @@
          CALL releaseMeshProject(project)
          CALL releaseFTValueDictionary(controlDict)
          CALL ClearExceptions
+!
+!        ---------------------------------------------------------------
+!        The paving key of the boundary blocks is no longer used: all
+!        chains are paved. Old control files still run, and each block
+!        with the key warns, whatever its value (ON, OFF or GRADED).
+!        ---------------------------------------------------------------
+!
+         CALL BuildProjectFromText([controlInputText([runParametersText("ISM"), backgroundGridText()]),  &
+                                    [CHARACTER(LEN=LL) :: "\begin{MODEL}", "\begin{OUTER_BOUNDARY}",     &
+                                                          "paving = ON"],                                &
+                                    circleText("outer", "[0.0,0.0,0.0]", "4.0"),                         &
+                                    [CHARACTER(LEN=LL) :: "\end{OUTER_BOUNDARY}",                        &
+                                                          "\begin{INNER_BOUNDARIES}", "paving = GRADED"],&
+                                    chainText("hole", circleText("hole", "[1.0,0.0,0.0]", "0.5")),       &
+                                    [CHARACTER(LEN=LL) :: "\end{INNER_BOUNDARIES}",                      &
+                                                          "\begin{INTERFACE_BOUNDARIES}", "paving = OFF"],&
+                                    chainText("ring", circleText("ring", "[-1.5,0.0,0.0]", "0.5")),      &
+                                    [CHARACTER(LEN=LL) :: "\end{INTERFACE_BOUNDARIES}", "\end{MODEL}"]],  &
+                                    controlDict, project)
+         CALL FTAssert(test = .NOT.catch(FATAL_ERROR_EXCEPTION), msg = "Old paving keys are accepted")
+         CALL FTAssert(test = raisedAll(WARNING_ERROR_EXCEPTION,                                                  &
+                                        [CHARACTER(LEN=LL) :: "The paving key in OUTER_BOUNDARY is no longer used", &
+                                                              "The paving key in INNER_BOUNDARIES is no longer used", &
+                                                              "The paving key in INTERFACE_BOUNDARIES is no longer used"]), &
+                       msg  = "Old paving keys warn")
+         CALL releaseMeshProject(project)
+         CALL releaseFTValueDictionary(controlDict)
+         CALL ClearExceptions
 
       END SUBROUTINE ProjectOptionTests
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE CheckFileFormats( meshFormat, plotFormat, expectedMeshFormat, expectedPlotFormat )
+      SUBROUTINE PavingReportTests(optData)
+         USE ProgramGlobals, ONLY : pavingEnabled, chainWasPaved
          IMPLICIT NONE
-         CHARACTER(LEN=*) :: meshFormat, plotFormat
-         INTEGER          :: expectedMeshFormat, expectedPlotFormat
+!
+!        ---------------------------------------------------------------
+!        ReportPavingFailures: a square interface 0.005 from the edge of
+!        the background grid cannot be paved (the gap there cannot be
+!        filled), which is reported with the reason. With paving off
+!        (pavingEnabled), the fallback is not reported. 0.008 from the
+!        edge, the square is paved but leaves inverted elements in the
+!        gap, which are reported with their position.
+!        ---------------------------------------------------------------
+!
+         CHARACTER(LEN=1), POINTER, OPTIONAL :: optData(:)
+
+         TYPE (FTValueDictionary), POINTER :: controlDict
+         CLASS(MeshProject)      , POINTER :: project
+         INTEGER                           :: errorCode
+
+         CALL ClearExceptions
+         CALL BuildProjectFromText(squareNearEdgeText("-0.095"), controlDict, project)
+         errorCode = A_OK_ERROR_CODE
+         CALL GenerateQuadMesh(project, errorCode)
+         CALL ReportPavingFailures(project)
+         CALL FTAssert(test = .NOT.chainWasPaved(1), msg = "The square near the edge is not paved")
+         CALL FTAssert(test = raised(WARNING_ERROR_EXCEPTION, "Paving failed for Square: the gap between the first row"), &
+                       msg  = "Paving failure is reported with its reason")
+         CALL releaseMeshProject(project)
+         CALL releaseFTValueDictionary(controlDict)
+         CALL ClearExceptions
+
+         pavingEnabled = .FALSE.
+         CALL BuildProjectFromText(squareNearEdgeText("-0.095"), controlDict, project)
+         errorCode = A_OK_ERROR_CODE
+         CALL GenerateQuadMesh(project, errorCode)
+         CALL ReportPavingFailures(project)
+         pavingEnabled = .TRUE.
+         CALL FTAssert(test = .NOT.raised(WARNING_ERROR_EXCEPTION, "Paving failed"), &
+                       msg  = "Without paving, the fallback is not reported")
+         CALL releaseMeshProject(project)
+         CALL releaseFTValueDictionary(controlDict)
+         CALL ClearExceptions
+
+         CALL BuildProjectFromText(squareNearEdgeText("-0.092"), controlDict, project)
+         errorCode = A_OK_ERROR_CODE
+         CALL GenerateQuadMesh(project, errorCode)
+         CALL ReportPavingFailures(project)
+         CALL FTAssert(test = chainWasPaved(1), msg = "The square farther from the edge is paved")
+         CALL FTAssert(test = raisedAll(WARNING_ERROR_EXCEPTION, [CHARACTER(LEN=LL) :: "inverted elements", &
+                                                                  "the first at ("]),                     &
+                       msg  = "Inverted elements are reported with their position")
+         CALL releaseMeshProject(project)
+         CALL releaseFTValueDictionary(controlDict)
+         CALL ClearExceptions
+
+      END SUBROUTINE PavingReportTests
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      FUNCTION squareNearEdgeText( xLeft ) RESULT(text)
+         IMPLICIT NONE
+!
+!        An interface square whose left side, at x = xLeft, is close to
+!        the left edge of the background grid at x = -0.1 (see
+!        Benchmarks/ControlFiles/PavingFallback.control)
+!
+         CHARACTER(LEN=*)               :: xLeft
+         CHARACTER(LEN=LL), ALLOCATABLE :: text(:)
+
+         text = [CHARACTER(LEN=LL) :: "\begin{CONTROL_INPUT}", runParametersText("ISM"),                 &
+                 "\begin{BACKGROUND_GRID}", "x0 = [-0.1, -0.05, 0.0]", "dx = [0.025, 0.025, 0.0]",     &
+                 "N  = [10, 10, 1]", "\end{BACKGROUND_GRID}",                                          &
+                 "\begin{SPRING_SMOOTHER}", "smoothing = ON", "smoothing type = LinearAndCrossbarSpring", &
+                 "number of iterations = 25", "\end{SPRING_SMOOTHER}", "\end{CONTROL_INPUT}",           &
+                 "\begin{MODEL}", "\begin{INTERFACE_BOUNDARIES}", "\begin{CHAIN}", "name = Square",     &
+                 "\begin{END_POINTS_LINE}", "name = Bottom",                                           &
+                 "xStart = [" // xLeft // ", -0.0313, 0.0]", "xEnd = [0.0513, -0.0313, 0.0]",           &
+                 "\end{END_POINTS_LINE}", "\begin{END_POINTS_LINE}", "name = Right",                   &
+                 "xStart = [0.0513, -0.0313, 0.0]", "xEnd = [0.0513, 0.1012, 0.0]",                    &
+                 "\end{END_POINTS_LINE}", "\begin{END_POINTS_LINE}", "name = Top",                     &
+                 "xStart = [0.0513, 0.1012, 0.0]", "xEnd = [" // xLeft // ", 0.1012, 0.0]",             &
+                 "\end{END_POINTS_LINE}", "\begin{END_POINTS_LINE}", "name = Left",                    &
+                 "xStart = [" // xLeft // ", 0.1012, 0.0]", "xEnd = [" // xLeft // ", -0.0313, 0.0]",   &
+                 "\end{END_POINTS_LINE}", "\end{CHAIN}", "\end{INTERFACE_BOUNDARIES}", "\end{MODEL}"]
+      END FUNCTION squareNearEdgeText
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      SUBROUTINE CheckFileFormats( meshFormat, plotFormat, expectedMeshFormat, expectedPlotFormat, expectedWarnings )
+!
+!     --------------------------------------------------------------
+!     Build a project with the given format names and check the
+!     formats chosen. Without expectedWarnings, check that the names
+!     raise no warning
+!     --------------------------------------------------------------
+!
+         IMPLICIT NONE
+         CHARACTER(LEN=*)           :: meshFormat, plotFormat
+         INTEGER                    :: expectedMeshFormat, expectedPlotFormat
+         CHARACTER(LEN=*), OPTIONAL :: expectedWarnings(:)
 
          CHARACTER(LEN=LL), PARAMETER      :: none(0) = [CHARACTER(LEN=LL) ::]
          CHARACTER(LEN=LL), ALLOCATABLE    :: runParameters(:)
@@ -381,6 +514,13 @@
                             msg = "mesh file format = " // meshFormat)
          CALL FTAssertEqual(expectedValue = expectedPlotFormat, actualValue = project % runParams % plotFileFormat, &
                             msg = "plot file format = " // plotFormat)
+         IF ( PRESENT(expectedWarnings) )     THEN
+            CALL FTAssert(test = raisedAll(WARNING_ERROR_EXCEPTION, expectedWarnings), &
+                          msg  = "Unknown formats warn: " // meshFormat // ", " // plotFormat)
+         ELSE
+            CALL FTAssert(test = .NOT.raised(WARNING_ERROR_EXCEPTION, "file format"), &
+                          msg  = "No format warning for " // meshFormat // ", " // plotFormat)
+         END IF
          CALL releaseMeshProject(project)
          CALL releaseFTValueDictionary(controlDict)
          CALL ClearExceptions

@@ -283,7 +283,9 @@ The model contains at most one outer boundary chain and any number of inner boun
 	...
 	\end{OUTER_BOUNDARY}
 
-Within the `OUTER_BOUNDARY` block is a list of boundary curves that form a chain. There is no need to explicitly chain (by way of `\begin{CHAIN}`...`\end{CHAIN}`) the curves for the outer boundary, as that is implied.
+Within the `OUTER_BOUNDARY` block is a list of boundary curves that form a chain. There is no need to explicitly chain (by way of `\begin{CHAIN}`...`\end{CHAIN}`) the curves for the outer boundary, as that is implied. So, keys for a chain, such as the [boundary optimization](error-controlled-adaptive-meshing.md) keys, go directly in the `OUTER_BOUNDARY` block.
+
+The elements along every chain, outer, inner or interface, are [paved](boundary-meshing.md) from the curve, with a fallback for a chain where paving fails. There is no control file key for it.
 
 Inner boundaries (if any) are defined within the block
 
@@ -296,11 +298,10 @@ Within this block one defines as many curves or `CHAIN`s as there are inner boun
 Interior interface boundary curves are defined inside the `INTERFACE_BOUNDARIES` block, as if they are interior boundaries,
 
 	\begin{INTERFACE_BOUNDARIES}
-		paving = ON **or** OFF (Optional)
 	...
 	\end{INTERFACE_BOUNDARIES}
 
-The optional `paving` key selects how all of the interface curves in the block are [meshed](interface-meshing.md). With `paving = ON`, the default, the elements in a band around each interface chain are removed and the band is [paved](interface-meshing.md#interface-paving) again from the curve outward. A chain for which paving fails is meshed with the [fallback strategy](interface-meshing.md#fallback-moving-grid-nodes-onto-the-curve), which moves nodes of the background grid onto the curve. With `paving = OFF`, every interface chain is meshed with the fallback strategy. Like the `name` of a `CHAIN`, the key must come before the first `CHAIN` or curve in the block.
+The elements in a band around each interface chain are removed and the band is [paved](boundary-meshing.md#interface-paving) again from the curve outward on both sides. A chain for which paving fails is meshed with the [fallback strategy](boundary-meshing.md#fallback-for-interfaces-moving-grid-nodes-onto-the-curve), which moves nodes of the background grid onto the curve.
 
 Interface boundaries, unlike interior boundaries, do not create holes in model domain or the mesh. _Interface boundaries that are contained (embedded) in other interface boundaries must be defined within the block in order from outer to inner to properly define the material names_. The ordering of interface boundaries that are not embedded in another is not important. (Additions to HOHQMesh to remove this restriction will require code to determine whether or not a given curve is embedded within another, and has not yet been implemented. HOHQMesh essentially uses a painters algorithm to specify the material names.) If interface curves are not being used to delineate material boundaries (i.e. for mesh alignment alone and not with the ISM-MM mesh file format), then the ordering is unimportant.
 

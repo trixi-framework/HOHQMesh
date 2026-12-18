@@ -26,6 +26,7 @@ nav:
     - Introduction: 'introduction.md'
     - The Model: 'the-model.md'
     - The Control Input: 'the-control-input.md'
+    - Boundary Meshing: 'boundary-meshing.md'
     - Error Controlled Meshing: 'error-controlled-adaptive-meshing.md'
     - Three Dimensional Hexahedral Meshes: 'three-dimensional-hexahedral-meshes.md'
     - The Control File: 'the-control-file.md'
@@ -37,7 +38,7 @@ nav:
   - 'For Developers':
     - How HOHQMesh Works: 'how-hohqmesh-works.md'
     - Assumptions and Algorithms: 'assumptions-and-algorithms.md'
-    - Interface Boundary Meshing: 'interface-meshing.md'
+    - Boundary Paving and Interface Algorithms: 'interface-meshing.md'
     - Boundary Curve Optimization: 'boundary-curve-optimization-details.md'
     - Building the Documentation: 'building-the-documentation.md'
     - Adding a New Test: 'adding-a-new-test.md'
