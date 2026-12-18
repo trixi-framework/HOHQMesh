@@ -6,11 +6,11 @@
   both faces, so the mesh has coincident but unconnected nodes along the crack and is split there. A crack
   can lie free inside the domain, meet other cracks, or reach the outer boundary and cut the domain into
   separate parts. Boundary errors are still reported under the curve names given in the control file.
+- Mesh and plot file format names in the control file are no longer case-sensitive, and an unknown name now gives a warning.
 - Pave the outer and inner boundaries (#202). The elements along the `OUTER_BOUNDARY` and `INNER_BOUNDARIES` are
   paved from the curve, one-sided, at the size of the quadtree grid at the curve, before the interfaces are paved.
-  Paving is ON by default and is switched off with `paving = OFF` in the `OUTER_BOUNDARY` or `INNER_BOUNDARIES`
-  block. A boundary for which paving fails is meshed by projection, as before.
-  A chain that falls back is reported with a warning that says why.
+  Every boundary and interface curve is paved; there is no longer a `paving` key (an old one is ignored with a
+  warning). A chain for which paving fails is meshed by projection, as before, and is reported with a warning that says why.
 - Improve interface paving (#201). A wedge that would fold the row is moved to the neighboring corner, the band
   keeps out elements with nodes on other curves, narrow strips and slots of a curve get elements that fit
   across, and the gap fill is spaced by the local edge lengths to avoid over-refined regions.
