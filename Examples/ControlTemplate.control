@@ -7,7 +7,7 @@
 %   ignored.
 %
 %   Ordering of blocks is unimportant.
-%   Ordering or keys (lines in blocks) is unimportant
+%   Ordering of keys (lines in blocks) is unimportant
 %   Curve chains must be defined in order, and curves must connect.
 %   Spaces are significant in keys
 %
@@ -22,7 +22,7 @@
       mesh file name   =
       plot file name   =
       stats file name  =
-      mesh file format = ISM OR ISM-v2 OR ISM-MM
+      mesh file format = ISM OR ISM-v2 OR ISM-MM OR ABAQUS
       polynomial order = 6
       plot file format = skeleton OR sem
    \end{RUN_PARAMETERS}
@@ -42,14 +42,14 @@
    \begin{REFINEMENT_REGIONS}
 
        \begin{REFINEMENT_CENTER}
-          type = smooth
+          type = smooth (Preferred) OR sharp
           x0   = [ , , 0.0]
           h    =
           w    =
       \end{REFINEMENT_CENTER}
 
        \begin{REFINEMENT_LINE}
-          type = nonsmooth OR smooth
+          type = smooth (Preferred) OR sharp
           x0   = [ , , 0.0]
           x1   = [ , , 0.0]
           h    =
@@ -59,10 +59,28 @@
     \end{REFINEMENT_REGIONS}
 
    \begin{SPRING_SMOOTHER}
-      smoothing            = ON (Optional)
-      smoothing type       = LinearAndCrossBarSpring (Preferred)
+      smoothing            = ON OR OFF (Optional)
+      smoothing type       = LinearAndCrossBarSpring (Preferred) OR LinearSpring
       number of iterations = 30
+      spring constant      = 1.0 (Optional)
+      mass                 = 1.0 (Optional)
+      rest length          = 0.0 (Optional)
+      damping coefficient  = 5.0 (Optional)
+      time step            = 0.1 (Optional)
    \end{SPRING_SMOOTHER}
+%
+%   Optional transformations of the 2D mesh. If both are present,
+%   the rotation is done first, then the scaling (in x and y only)
+%
+   \begin{ROTATION_TRANSFORM}
+      translation = [ , , 0.0] (the point about which the mesh is rotated)
+      direction   = [ , , ] (the z axis is turned onto this direction)
+   \end{ROTATION_TRANSFORM}
+
+   \begin{SCALE_TRANSFORM}
+      origin       = [ , , 0.0]
+      scale factor =
+   \end{SCALE_TRANSFORM}
 %
 %   Add the following for 3D
 %
@@ -98,6 +116,12 @@
 % ==================================================================================
 %
 \begin{MODEL}
+%
+%   *** MATERIAL NAMES (for the ISM-MM format) ***
+%
+    \begin{MATERIALS}
+       background material name =
+    \end{MATERIALS}
 %
 %   *** OUTER BOUNDARY DESCRIPTION ***
 %
@@ -187,7 +211,8 @@
     \begin{INTERFACE_BOUNDARIES}
 
        \begin{CHAIN}
-          name =
+          name          =
+          material name = (Optional, default is the chain name)
 %
 %	  Add curves as in outer boundary
 %
@@ -233,7 +258,15 @@
 %   *** For topography ***
 %
     \begin{TOPOGRAPHY}
-       eqn = f(x,y) =
+       eqn    = f(x,y) =
+       sizing = ON OR OFF (Optional)
+    \end{TOPOGRAPHY}
+%
+%   OR
+%
+    \begin{TOPOGRAPHY}
+       data file = path/to/gridded_data.txt
+       sizing    = ON OR OFF (Optional)
     \end{TOPOGRAPHY}
 
 \end{MODEL}
