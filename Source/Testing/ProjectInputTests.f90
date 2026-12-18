@@ -34,7 +34,8 @@
 !////////////////////////////////////////////////////////////////////////
       Module ProjectInputTestsModule
       USE SMConstants
-      USE ProgramGlobals           , ONLY : A_OK_ERROR_CODE, BASIC_MESH_FORMAT, BASIC_PLUS_EDGES_FORMAT, ISM
+      USE ProgramGlobals           , ONLY : A_OK_ERROR_CODE, BASIC_MESH_FORMAT, BASIC_PLUS_EDGES_FORMAT, ISM, &
+                                         ISM2, ISM_MM, ABAQUS
       USE FTAssertions
       USE FTObjectClass
       USE FTValueDictionaryClass
@@ -327,8 +328,9 @@
 !
 !     ---------------------------------------------------------------
 !     Options that are read without an error: the less common mesh
-!     and plot file formats, unknown formats (they fall back to the
-!     defaults ISM and sem), and sharp refinement regions
+!     and plot file formats, format names in any case, unknown
+!     formats (they warn and fall back to ISM and sem), and sharp
+!     refinement regions
 !     ---------------------------------------------------------------
 !
          IMPLICIT NONE
@@ -340,7 +342,14 @@
 
          CALL CheckFileFormats("Basic"         , "skeleton"    , BASIC_MESH_FORMAT      , SKELETON_FORMAT)
          CALL CheckFileFormats("BasicWithEdges", "sem"         , BASIC_PLUS_EDGES_FORMAT, SEM_FORMAT)
-         CALL CheckFileFormats("NoSuchFormat"  , "NoSuchFormat", ISM                    , SEM_FORMAT)
+         CALL CheckFileFormats("ISM-v2"        , "skeleton"    , ISM2                   , SKELETON_FORMAT)
+         CALL CheckFileFormats("ISM-V2"        , "SEM"         , ISM2                   , SEM_FORMAT)
+         CALL CheckFileFormats("Ism-Mm"        , "Skeleton"    , ISM_MM                 , SKELETON_FORMAT)
+         CALL CheckFileFormats("abaqus"        , "sem"         , ABAQUS                 , SEM_FORMAT)
+         CALL CheckFileFormats("ism-v1"        , "skeleton"    , ISM                    , SKELETON_FORMAT)
+         CALL CheckFileFormats("NoSuchFormat"  , "NoSuchFormat", ISM                    , SEM_FORMAT,      &
+                               [CHARACTER(LEN=LL) :: "Unknown mesh file format NoSuchFormat. Using ISM.", &
+                                                     "Unknown plot file format NoSuchFormat. Using sem."])
 
          CALL ClearExceptions
          CALL BuildProjectFromText([controlInputText([runParametersText("ISM"), backgroundGridText(), &
@@ -478,10 +487,18 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE CheckFileFormats( meshFormat, plotFormat, expectedMeshFormat, expectedPlotFormat )
+      SUBROUTINE CheckFileFormats( meshFormat, plotFormat, expectedMeshFormat, expectedPlotFormat, expectedWarnings )
+!
+!     --------------------------------------------------------------
+!     Build a project with the given format names and check the
+!     formats chosen. Without expectedWarnings, check that the names
+!     raise no warning
+!     --------------------------------------------------------------
+!
          IMPLICIT NONE
-         CHARACTER(LEN=*) :: meshFormat, plotFormat
-         INTEGER          :: expectedMeshFormat, expectedPlotFormat
+         CHARACTER(LEN=*)           :: meshFormat, plotFormat
+         INTEGER                    :: expectedMeshFormat, expectedPlotFormat
+         CHARACTER(LEN=*), OPTIONAL :: expectedWarnings(:)
 
          CHARACTER(LEN=LL), PARAMETER      :: none(0) = [CHARACTER(LEN=LL) ::]
          CHARACTER(LEN=LL), ALLOCATABLE    :: runParameters(:)
@@ -497,6 +514,13 @@
                             msg = "mesh file format = " // meshFormat)
          CALL FTAssertEqual(expectedValue = expectedPlotFormat, actualValue = project % runParams % plotFileFormat, &
                             msg = "plot file format = " // plotFormat)
+         IF ( PRESENT(expectedWarnings) )     THEN
+            CALL FTAssert(test = raisedAll(WARNING_ERROR_EXCEPTION, expectedWarnings), &
+                          msg  = "Unknown formats warn: " // meshFormat // ", " // plotFormat)
+         ELSE
+            CALL FTAssert(test = .NOT.raised(WARNING_ERROR_EXCEPTION, "file format"), &
+                          msg  = "No format warning for " // meshFormat // ", " // plotFormat)
+         END IF
          CALL releaseMeshProject(project)
          CALL releaseFTValueDictionary(controlDict)
          CALL ClearExceptions

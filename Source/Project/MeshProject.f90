@@ -1597,6 +1597,7 @@
 !        ---------------
 !
          CHARACTER(LEN=DEFAULT_CHARACTER_LENGTH) :: fileFormat
+         CHARACTER(LEN=DEFAULT_CHARACTER_LENGTH) :: formatName ! fileFormat in lower case
          CLASS(FTValueDictionary), POINTER       :: paramsDict
          CLASS(FTObject)         , POINTER       :: obj
          CHARACTER(LEN=DEFAULT_CHARACTER_LENGTH) :: msg
@@ -1640,27 +1641,40 @@
                                            message    = msg,                    &
                                            poster     = "SetRunParametersBlock")
 
-         msg = "Unknown mesh file format or mesh file format not set. Set to ISM"
+!
+!        --------------------------------------------------------------
+!        The format names are not case sensitive. An unknown name warns
+!        and falls back to ISM
+!        --------------------------------------------------------------
+!
+         msg        = "Control file is missing the mesh file format. Using ISM."
+         fileFormat = "ISM"
          CALL SetStringValueFromDictionary(valueToSet = fileFormat,                &
                                            sourceDict = paramsDict,                &
                                            key        = MESH_FILE_FORMAT_NAME_KEY, &
                                            errorLevel = FT_ERROR_WARNING,          &
                                            message    = msg,                       &
                                            poster     = "SetRunParametersBlock")
+         formatName = fileFormat
+         CALL toLower(formatName)
 
-         IF( fileFormat == "Basic" )     THEN
+         IF( formatName == "basic" )     THEN
             params % meshFileFormat = BASIC_MESH_FORMAT
-         ELSE IF ( fileFormat == "BasicWithEdges" )     THEN
+         ELSE IF ( formatName == "basicwithedges" )     THEN
             params % meshFileFormat = BASIC_PLUS_EDGES_FORMAT
-         ELSE IF( fileFormat == "ISM" .OR. fileFormat == "ISM-V1" )     THEN
+         ELSE IF( formatName == "ism" .OR. formatName == "ism-v1" )     THEN
             params % meshFileFormat = ISM
-         ELSE IF( fileFormat == "ISM-v2" .OR. fileFormat == "ISM-V2" )     THEN
+         ELSE IF( formatName == "ism-v2" )     THEN
             params % meshFileFormat = ISM2
-         ELSE IF( fileFormat == "ISM-MM" )     THEN
+         ELSE IF( formatName == "ism-mm" )     THEN
             params % meshFileFormat = ISM_MM
-         ELSE IF( fileFormat == "ABAQUS" )     THEN
+         ELSE IF( formatName == "abaqus" )     THEN
             params % meshFileFormat = ABAQUS
          ELSE
+            msg = "Unknown mesh file format " // TRIM(fileFormat) // ". Using ISM."
+            CALL ThrowErrorExceptionOfType(poster = "SetRunParametersBlock", &
+                                           msg    = msg,                     &
+                                           typ    = FT_ERROR_WARNING)
             params % meshFileFormat = ISM
          END IF
 
@@ -1673,7 +1687,7 @@
                                            message    = msg,                      &
                                            poster     = "SetRunParametersBlock")
 
-         msg        = "Unknown plot file format or plot file format not set. Set to skeleton"
+         msg        = "Control file is missing the plot file format. Using skeleton."
          fileFormat = "skeleton"
          CALL SetStringValueFromDictionary(valueToSet = fileFormat,                &
                                            sourceDict = paramsDict,                &
@@ -1681,11 +1695,18 @@
                                            errorLevel = FT_ERROR_WARNING,          &
                                            message    = msg,                       &
                                            poster     = "SetRunParametersBlock")
-         IF ( fileFormat == "skeleton" )     THEN
+         formatName = fileFormat
+         CALL toLower(formatName)
+
+         IF ( formatName == "skeleton" )     THEN
             params % plotFileFormat = SKELETON_FORMAT
-         ELSE IF(fileFormat == "sem")     THEN
+         ELSE IF(formatName == "sem")     THEN
             params % plotFileFormat = SEM_FORMAT
          ELSE
+            msg = "Unknown plot file format " // TRIM(fileFormat) // ". Using sem."
+            CALL ThrowErrorExceptionOfType(poster = "SetRunParametersBlock", &
+                                           msg    = msg,                     &
+                                           typ    = FT_ERROR_WARNING)
             params % plotFileFormat = SEM_FORMAT
          END IF
 
