@@ -2,7 +2,7 @@
 
 ## Changes in the v1.7 lifecycle
 
-- Remove the `connect` key of boundary curve optimization. It optimized across the curves of a chain, which gave
+- Remove the `connect` key of boundary curve optimization (#206). It optimized across the curves of a chain, which gave
   poor approximations at corners and cusps between them. Each curve of an optimized chain is now always approximated
   by itself, and an old `connect` key is ignored with a warning.
 - Add feature to mesh `CRACK_BOUNDARIES` that are open curves in the domain (#205). Each crack is paved from
