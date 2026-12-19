@@ -48,7 +48,6 @@
       USE SMTopographyClass
       USE SMEquationTopographyClass
       USE SMTopographyFromFileClass
-      USE ScanningModule
       IMPLICIT NONE
 !
 !     ---------
@@ -1201,8 +1200,8 @@
             CALL AddWalkToChain( chain, halfEdges, pieceOf, tailNode, ownerName, ownerT, &
                                  walk(walkStart(w):walkStart(w) + walkLength(w) - 1) )
 !
-!           The pieces of the walk are not the curves of the crack, so a
-!           connect key of the crack does not apply: break at every piece
+!           The pieces of the walk are not the curves of the crack: break
+!           at every piece
 !
             chain % optimization = openChain % optimization
             IF ( chain % optimization /= NONE )     THEN
@@ -1604,7 +1603,16 @@
 !////////////////////////////////////////////////////////////////////////
 !
       SUBROUTINE SetChainOptimizationParameters(curveChain, curveDict)
-         USE SMScannerClass
+!
+!        ---------------------------------------------------------------
+!        Read the optimize, continuity and tolerance keys of a chain. An
+!        optimized chain is broken at the end of every one of its curves,
+!        so each curve is approximated by itself. The connect key, which
+!        removed breaks to optimize across curves, is no longer used: it
+!        gave poor approximations across corners and cusps. It is ignored
+!        with a warning.
+!        ---------------------------------------------------------------
+!
          IMPLICIT NONE
 !
 !        ---------
@@ -1619,9 +1627,15 @@
 !        ---------------
 !
          CHARACTER(LEN=DEFAULT_CHARACTER_LENGTH) :: str
-         INTEGER      , PARAMETER                :: DONT_SKIP = 0, SKIP = 1
-         TYPE(FTException), POINTER              :: e
 !
+         IF ( curveDict % containsKey(OBSOLETE_CONNECT_KEY) )     THEN
+            str = "The connect key in the chain " // TRIM(curveChain % curveName()) // &
+                  " is no longer used and is ignored. An optimized chain is optimized curve by curve."
+            CALL ThrowErrorExceptionOfType(poster = "SetChainOptimizationParameters", &
+                                           msg    = str,                              &
+                                           typ    = FT_ERROR_WARNING)
+         END IF
+
          curveChain % optimization = NONE
          IF ( curveDict % containsKey(CHAIN_OPTIMIZATION_KEY) )     THEN
             str = curveDict % stringValueForKey(CHAIN_OPTIMIZATION_KEY)
@@ -1661,47 +1675,7 @@
                                               typ    = FT_ERROR_WARNING)
             END IF
 
-            IF ( curveDict % containsKey(CHAIN_BREAKS_KEY) )     THEN
-!
-!              -------------------------------------------------------------------------------
-!              Chain breaks are defined by the end of the numbered curve in the chain. Breaks
-!              are assumed at the end of every segment of the chain. Segments can be connected
-!              by removing breaks (this is easier than specifying which segments should have
-!              breaks.) For example,
-!              with five curves in the chain, connecting curve 2 and curve
-!              3, write
-!                 connect = 2-3
-!              and to connect 2 & 3 and 4 & 5,
-!                 connect = 2-3, 4-5
-!              where the separator is a comma. (Spaces are ignored)
-!              -------------------------------------------------------------------------------
-!
-               IF ( curveChain % COUNT() == 1 )     THEN ! No breaks if there is only one curve
-                  curveChain % breaks = [0.0_RP, 1.0_RP]
-               ELSE
-                  str = curveDict % stringValueForKey(CHAIN_BREAKS_KEY)
-                  CALL RemoveWhitespace(str)
-
-                  IF ( .NOT.connectFormatCheck(str) )     THEN
-!
-!                    --------------------------------------------------------------
-!                    Ill-formed connect string. Post a warning exception and ignore
-!                    --------------------------------------------------------------
-!
-                     ALLOCATE(e)
-                     CALL e % initWarningException("Format Error in connect statement:" // TRIM(str)//". Ignoring.")
-                     CALL throw(e)
-                     CALL releaseFTException(e)
-                     CALL SetDefaultBreaks(curveChain)
-                  ELSE
-
-                     CALL ScanForBreaks(str, curveChain % breaks, curveChain % COUNT() )
-
-                  END IF
-               END IF
-            ELSE
-               CALL SetDefaultBreaks(curveChain)
-            END IF
+            CALL SetDefaultBreaks(curveChain)
          END IF
 
       END SUBROUTINE SetChainOptimizationParameters
