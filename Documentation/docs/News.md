@@ -1,5 +1,7 @@
 # ChangeLog
 
+## Changes in the v1.8 lifecycle
+
 ## Changes in the v1.7 lifecycle
 
 - Remove the `connect` key of boundary curve optimization (#206). It optimized across the curves of a chain, which gave
