@@ -420,30 +420,30 @@
          CALL releaseModel(model)
 !
 !        ------------------------------------------------------------
-!        connect: a valid statement removes the break between curves
-!        1 and 2; an ill-formed one is ignored with a warning and all
-!        joints are breaks
+!        The connect key is no longer used. A chain with it, valid or
+!        not, warns, and is broken at the end of every curve
 !        ------------------------------------------------------------
 !
          CALL ClearExceptions
          CALL BuildModelFromText(innerChainText([CHARACTER(LEN=LL) :: "optimize = H1Norm", "continuity = 1", &
-                                                 "tolerance = 1.0e-3", "connect = 1-2"], triangleText()), model)
-         CALL FTAssert(test = .NOT.catch(), msg = "A valid connect statement raises nothing")
+                                                 "tolerance = 1.0e-3"], triangleText()), model)
+         CALL FTAssert(test = .NOT.catch(), msg = "An optimized chain without connect raises nothing")
          chain => firstInnerChain(model)
          CALL FTAssertEqual(expectedValue = H1_NORM, actualValue = chain % optimization, msg = "optimize = H1Norm")
-         CALL CheckBreaks(chain, [0.0_RP, 2.0_RP/3.0_RP, 1.0_RP], "connect = 1-2")
+         CALL CheckBreaks(chain, [0.0_RP, 1.0_RP/3.0_RP, 2.0_RP/3.0_RP, 1.0_RP], "Three curves")
          CALL releaseModel(model)
 
-         CALL CheckModelInput("Ill-formed connect",                                                       &
+         CALL CheckModelInput("Obsolete connect key",                                                    &
                               innerChainText([CHARACTER(LEN=LL) :: "optimize = H1Norm", "continuity = 1", &
-                                              "tolerance = 1.0e-3", "connect = 1-"], triangleText()),     &
-                              FTWarningErrorException, "Format Error in connect statement:1-. Ignoring.")
+                                              "tolerance = 1.0e-3", "connect = 1-2"], triangleText()),    &
+                              WARNING_ERROR_EXCEPTION, "The connect key in the chain")
          CALL ClearExceptions
          CALL BuildModelFromText(innerChainText([CHARACTER(LEN=LL) :: "optimize = H1Norm", "continuity = 1", &
                                                  "tolerance = 1.0e-3", "connect = 1-"], triangleText()), model)
-         found = raised(FTWarningErrorException, "")
+         found = raised(WARNING_ERROR_EXCEPTION, "is no longer used and is ignored")
+         CALL FTAssert(test = found, msg = "An ill-formed connect key also warns that it is ignored")
          chain => firstInnerChain(model)
-         CALL CheckBreaks(chain, [0.0_RP, 1.0_RP/3.0_RP, 2.0_RP/3.0_RP, 1.0_RP], "Ill-formed connect")
+         CALL CheckBreaks(chain, [0.0_RP, 1.0_RP/3.0_RP, 2.0_RP/3.0_RP, 1.0_RP], "connect is ignored")
          CALL releaseModel(model)
          CALL ClearExceptions
 

@@ -16,7 +16,6 @@ Error control is added chain-by-chain in the model by telling HOHQMesh what norm
        optimize = L2Norm OR H1Norm OR none
        tolerance = <real value>
        continuity = <integer value> = highest derivative to be made smooth
-       connect = <see below>
        .
        .
        .
@@ -27,22 +26,13 @@ be added to a `\begin{OUTER_BOUNDARY} ... \end{OUTER_BOUNDARY}` block.
 An example control file that uses the error based adaptive mesh refinement is available in
 [`Examples/2D/BlobAdapt/BlobAdapt.control`](https://github.com/trixi-framework/HOHQMesh/blob/main/Examples/2D/BlobAdapt/BlobAdapt.control).
 
-HOHQMesh will then find the best polynomial approximation of each curve in the chain to the order defined by `polynomial order` in the `RUN_PARAMETERS` section of the `CONTROL_INPUT` [block](the-control-input.md#RunParameters).
+HOHQMesh will then find the best polynomial approximation of each curve in the chain to the order defined by `polynomial order` in the `RUN_PARAMETERS` section of the `CONTROL_INPUT` [block](the-control-input.md#RunParameters). The curves of a chain are approximated one by one, since there are usually discontinuities (e.g. corners) between them.
 
 The options are:
 
 1. **optimize:** Specifies the norm to be minimized. For convenience, `none` can be used to turn it off.
 2. **tolerance:** The accuracy to which the boundaries are to be approximated.
 3. **continuity:** The derivatives to which the approximation will be constrained. For example, if second derivative continuity is to be enforced, choose `continuity = 2`. If zero, then the approximation is simply continuous. The continuity must be less than the `polynomial order` set in the `RUN_PARAMETERS` block, otherwise HOHQMesh stops with an error.
-4. **connect:** This *optional* parameter allows one to optimize across segments of a chain. By default, optimization is done curve by curve within the chain, since usually there will be discontinuities (e.g. corners) between the curves. If it is desired to define a more global approximation across multiple curves, include the `connect` key.
-
- The syntax is the following:
-
-    connect = crv_1-crv_2,crv_3-crv_4,...
-
- where the `crv_n` are the index of the curves in the chain. For example, if a chain contains ten curves and optimization is requested across the third and fourth curves in the list and across the sixth through ninth in the list, then
-
-    connect = 3-4,6-9
 
 **Note Well:**
 

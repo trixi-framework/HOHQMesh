@@ -195,7 +195,6 @@
           optimize =
           tolerance =
           continuity =
-          connect =
 %
 %	  Add curves as in outer boundary
 %
@@ -227,7 +226,6 @@
           optimize =
           tolerance =
           continuity =
-          connect =
 %
 %	  Add curves as in outer boundary
 %

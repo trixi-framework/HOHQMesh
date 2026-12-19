@@ -99,8 +99,6 @@ QuadTreeGridClass.o \
 QuadTreeGridGenerator.o \
 QuadTreeTemplateOperations.o \
 ReaderExceptions.o \
-ScannerTests.o \
-Scanning.o \
 SegmentedChainTests.o \
 SegmentedCurveArrayClass.o \
 Shortcuts.o \
@@ -117,7 +115,6 @@ SMMeshObjects.o \
 SMModel.o \
 SMPolynomialInterpolantCurveClass.o \
 SMCurvePiece.o \
-SMScanner.o \
 SMSplineCurveClass.o \
 SMTopographyClass.o \
 SpringMeshSmoother.o \
@@ -843,17 +840,6 @@ MeshBoundaryMethods.o \
 Assert.o
 	$(FC) -c $(FFLAGS) $(INCLUDES) -o $@ $(HOHQMESHPATH)/Source/Testing/BoundaryIntersectionTests.f90
 
-ScannerTests.o :$(HOHQMESHPATH)/Source/Testing/ScannerTests.f90 \
-Assert.o \
-Scanning.o \
-SMScanner.o
-	$(FC) -c $(FFLAGS) $(INCLUDES) -o $@ $(HOHQMESHPATH)/Source/Testing/ScannerTests.f90
-
-Scanning.o :$(HOHQMESHPATH)/Source/IO/Scanning.f90 \
-SMConstants.o \
-SMScanner.o
-	$(FC) -c $(FFLAGS) $(INCLUDES) -o $@ $(HOHQMESHPATH)/Source/IO/Scanning.f90
-
 SegmentedCurveArrayClass.o :$(HOHQMESHPATH)/Source/Curves/DiscreteCurves/SegmentedCurveArrayClass.f90 \
 Geometry.o \
 ProgramGlobals.o \
@@ -968,7 +954,6 @@ ProgramGlobals.o \
 SMChainedCurveClass.o \
 FTExceptionClass.o \
 SMSplineCurveClass.o \
-SMScanner.o \
 Shortcuts.o \
 ParametricEquationCurveClass.o \
 FatalErrorException.o \
@@ -979,7 +964,6 @@ FTExceptionClass.o \
 LineReflectionModule.o \
 SMLine.o \
 FTValueDictionaryClass.o \
-Scanning.o \
 SMEllipticArc.o \
 SweeperClass.o \
 SMConstants.o
@@ -990,9 +974,6 @@ SMCurveClass.o \
 SMConstants.o \
 CurveInterpolantClass.o
 	$(FC) -c $(FFLAGS) $(INCLUDES) -o $@ $(HOHQMESHPATH)/Source/Curves/ContinuousCurves/SMPolynomialInterpolantCurveClass.f90
-
-SMScanner.o :$(HOHQMESHPATH)/Source/IO/SMScanner.f90
-	$(FC) -c $(FFLAGS) $(INCLUDES) -o $@ $(HOHQMESHPATH)/Source/IO/SMScanner.f90
 
 SMSplineCurveClass.o :$(HOHQMESHPATH)/Source/Curves/ContinuousCurves/SMSplineCurveClass.f90 \
 FTExceptionClass.o \
