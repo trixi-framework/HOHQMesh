@@ -1,0 +1,2887 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+        <link rel="canonical" href="https://trixi-framework.github.io/HOHQMesh/interface-meshing/">
+      
+      
+        <link rel="prev" href="../assumptions-and-algorithms/">
+      
+      
+        <link rel="next" href="../boundary-curve-optimization-details/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../images/TrixiInside_small_transparent.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Boundary Paving and Interface Algorithms - HOHQMesh</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../css/video.css">
+    
+      <link rel="stylesheet" href="../css/gallery.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#boundary-paving-and-interface-algorithms" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="HOHQMesh" class="md-header__button md-logo" aria-label="HOHQMesh" data-md-component="logo">
+      
+  <img src="../images/TrixiInside_small_transparent.png" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            HOHQMesh
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Boundary Paving and Interface Algorithms
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/trixi-framework/HOHQMesh" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="HOHQMesh" class="md-nav__button md-logo" aria-label="HOHQMesh" data-md-component="logo">
+      
+  <img src="../images/TrixiInside_small_transparent.png" alt="logo">
+
+    </a>
+    HOHQMesh
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/trixi-framework/HOHQMesh" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../Gallery/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Gallery
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../News/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ChangeLog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    User Guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    User Guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../introduction/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Introduction
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../the-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The Model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../the-control-input/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The Control Input
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../boundary-meshing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Boundary Meshing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../error-controlled-adaptive-meshing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Error Controlled Meshing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../three-dimensional-hexahedral-meshes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Three Dimensional Hexahedral Meshes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../the-control-file/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The Control File
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../TheISMMeshFileFormats/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The HOHQMesh Mesh File Formats
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pre-made Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../compiling-and-running-hohqmesh/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compiling and Running HOHQMesh
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../appendix/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Appendix
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../WorkflowTools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Workflow Tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    For Developers
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    For Developers
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-hohqmesh-works/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How HOHQMesh Works
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../assumptions-and-algorithms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assumptions and Algorithms
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Boundary Paving and Interface Algorithms
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Boundary Paving and Interface Algorithms
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#overview" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Overview
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Overview">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The steps
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-two-fallbacks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The two fallbacks
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#assumptions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Assumptions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#preparing-the-curves" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Preparing the curves
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Preparing the curves">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#sizing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sizing
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#marking-interface-elements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Marking interface elements
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#choosing-the-interface-path" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choosing the interface path
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#moving-the-nodes-onto-the-curve" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Moving the nodes onto the curve
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#joints-pinning-nodes-and-deciding-ties" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Joints: pinning nodes and deciding ties
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#paving" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Paving
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Paving">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#paving-the-outer-and-inner-boundaries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Paving the outer and inner boundaries
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Paving the outer and inner boundaries">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-background-grid-along-inner-boundaries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The background grid along inner boundaries
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cracks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cracks
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1-sizes-along-the-curve" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Sizes along the curve
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#2-the-band" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. The band
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#3-nodes-on-the-curve" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Nodes on the curve
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#4-first-row-of-paved-elements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. First row of paved elements
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#5-filling-the-gap" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Filling the gap
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#6-band-widths-and-the-choice" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Band widths and the choice
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#after-paving" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        After paving
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#limitations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Limitations
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Settings
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fallback-for-outer-and-inner-boundaries-projection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fallback for outer and inner boundaries: projection
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fallback-for-interfaces-moving-grid-nodes-onto-the-curve" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fallback for interfaces: moving grid nodes onto the curve
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Fallback for interfaces: moving grid nodes onto the curve">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#templates-for-the-elements-at-the-interface" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Templates for the elements at the interface
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Templates for the elements at the interface">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#corner-elements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Corner elements
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#valences-on-the-interface" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Valences on the interface
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cleanup-smoothing-and-materials" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cleanup, smoothing and materials
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Cleanup, smoothing and materials">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#topology-cleanup-and-the-first-smoothing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Topology cleanup and the first smoothing
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#untangling-and-opening-flat-elements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Untangling and opening flat elements
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#material-assignment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Material assignment
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../boundary-curve-optimization-details/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Boundary Curve Optimization
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../building-the-documentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Building the Documentation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adding-a-new-test/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Adding a New Test
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releasing-a-new-version/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Releasing a New Version
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../updating-spack-packages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Updating Spack Packages
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../authors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Authors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../license/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    License
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#overview" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Overview
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Overview">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The steps
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-two-fallbacks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The two fallbacks
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#assumptions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Assumptions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#preparing-the-curves" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Preparing the curves
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Preparing the curves">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#sizing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sizing
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#marking-interface-elements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Marking interface elements
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#choosing-the-interface-path" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choosing the interface path
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#moving-the-nodes-onto-the-curve" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Moving the nodes onto the curve
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#joints-pinning-nodes-and-deciding-ties" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Joints: pinning nodes and deciding ties
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#paving" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Paving
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Paving">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#paving-the-outer-and-inner-boundaries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Paving the outer and inner boundaries
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Paving the outer and inner boundaries">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-background-grid-along-inner-boundaries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The background grid along inner boundaries
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cracks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cracks
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#1-sizes-along-the-curve" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Sizes along the curve
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#2-the-band" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. The band
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#3-nodes-on-the-curve" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Nodes on the curve
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#4-first-row-of-paved-elements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. First row of paved elements
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#5-filling-the-gap" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Filling the gap
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#6-band-widths-and-the-choice" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Band widths and the choice
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#after-paving" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        After paving
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#limitations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Limitations
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Settings
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fallback-for-outer-and-inner-boundaries-projection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fallback for outer and inner boundaries: projection
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fallback-for-interfaces-moving-grid-nodes-onto-the-curve" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fallback for interfaces: moving grid nodes onto the curve
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Fallback for interfaces: moving grid nodes onto the curve">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#templates-for-the-elements-at-the-interface" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Templates for the elements at the interface
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Templates for the elements at the interface">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#corner-elements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Corner elements
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#valences-on-the-interface" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Valences on the interface
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cleanup-smoothing-and-materials" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cleanup, smoothing and materials
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Cleanup, smoothing and materials">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#topology-cleanup-and-the-first-smoothing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Topology cleanup and the first smoothing
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#untangling-and-opening-flat-elements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Untangling and opening flat elements
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#material-assignment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Material assignment
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="boundary-paving-and-interface-algorithms">Boundary Paving and Interface Algorithms<a class="headerlink" href="#boundary-paving-and-interface-algorithms" title="Permanent link">&para;</a></h1>
+<p>This page describes, for developers, how the elements along the outer, inner and interface boundary
+curves are made. For what users see of it (the fallbacks and their warnings), see <a href="../boundary-meshing/">Boundary Meshing</a>.</p>
+<h2 id="overview">Overview<a class="headerlink" href="#overview" title="Permanent link">&para;</a></h2>
+<p>HOHQMesh has three types of boundary curves, each defined as a closed chain of curves:</p>
+<ul>
+<li><strong>Outer boundary</strong>: all elements outside of this curve are removed.</li>
+<li><strong>Inner boundaries</strong>: all elements inside any of these curves are removed, which creates holes.</li>
+<li><strong>Crack boundaries</strong>: open curves, but the model turns them into closed chains of the outer and inner boundaries before meshing, see <a href="#cracks">Cracks</a>.</li>
+<li><strong>Interface boundaries</strong>: neither side is cut out of the mesh. Instead, the mesh is made to conform to
+  the curve, so that element edges lie along it, and both sides of the curve are meshed. Interfaces are
+  used to separate materials (see the <a href="../TheISMMeshFileFormats/#BaseMaterialDefinition">ISM-MM format</a>),
+  that are labeled with a material name.
+  Such meshes are suitable for spectral element approximations of problems like wave
+  scattering and heat transfer, where aligning material discontinuities with curved element
+  boundaries preserves high-order accuracy.</li>
+</ul>
+<h3 id="the-steps">The steps<a class="headerlink" href="#the-steps" title="Permanent link">&para;</a></h3>
+<p>The elements along the curves are made in <code>GenerateQuadMeshFromGrid</code> (<code>MeshGeneratorMethods.f90</code>),
+after the background grid has been turned into elements:</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>What is done</th>
+<th>Main routines</th>
+<th>See</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Size the background grid, also for both sides of each interface</td>
+<td><code>Sizer.f90</code></td>
+<td><a href="#sizing">Sizing</a></td>
+</tr>
+<tr>
+<td>2</td>
+<td>Remove the elements outside of the domain or too close to an outer or inner boundary, and mark the elements along each interface</td>
+<td><code>MarkExteriorElements</code>, <code>MarkInterfaceElements</code></td>
+<td><a href="#marking-interface-elements">Marking</a></td>
+</tr>
+<tr>
+<td>3</td>
+<td>Collect the ragged boundary edges of the outer and inner boundaries, and choose a path of edges along each interface</td>
+<td><code>CollectBoundaryEdges</code>, <code>CollectInterfaceEdgesFromElementSides</code></td>
+<td><a href="#choosing-the-interface-path">Interface path</a></td>
+</tr>
+<tr>
+<td>4</td>
+<td>Find the locations of the path nodes on the curves, and move the interface nodes there</td>
+<td><code>LocateEdgeImagesOnBoundaries</code>, <code>MoveInterfaceNodesToBoundary</code></td>
+<td><a href="#moving-the-nodes-onto-the-curve">Moving the nodes</a></td>
+</tr>
+<tr>
+<td>5</td>
+<td>Pin a node to each joint of every chain</td>
+<td><code>FlagEndNodes</code>, <code>SpreadCollapsedBoundaryLocations</code></td>
+<td><a href="#joints-pinning-nodes-and-deciding-ties">Joints</a></td>
+</tr>
+<tr>
+<td>6</td>
+<td>Pave the outer and inner boundaries from one side, then the interfaces on both sides</td>
+<td><code>PaveInterface</code></td>
+<td><a href="#paving">Paving</a></td>
+</tr>
+<tr>
+<td>7</td>
+<td>Outer and inner boundaries that are not paved: project onto the curve</td>
+<td><code>GenerateBoundaryElements</code></td>
+<td><a href="#fallback-for-outer-and-inner-boundaries-projection">Projection</a></td>
+</tr>
+<tr>
+<td>8</td>
+<td>Interfaces that are not paved: keep the path on the curve, split the elements next to it later</td>
+<td><code>MoveInterfaceNodesToImages</code>, <code>SplitInterfaceElements</code></td>
+<td><a href="#fallback-for-interfaces-moving-grid-nodes-onto-the-curve">Interface fallback</a></td>
+</tr>
+<tr>
+<td>9</td>
+<td>Clean up and smooth the whole mesh, untangle, assign the materials</td>
+<td><code>PerformTopologyCleanup</code>, <code>UntangleInvertedElements</code>, <code>SetMaterialProperties</code></td>
+<td><a href="#cleanup-smoothing-and-materials">Cleanup</a></td>
+</tr>
+</tbody>
+</table>
+<p>Steps 1 to 5 <a href="#preparing-the-curves">prepare</a> every chain, paved or not. Paving (step 6) then
+removes a band of elements along the chain and meshes it again from the curve, keeping only the nodes
+pinned to the joints. A chain for which paving fails keeps
+the result of the preparation and goes on with its fallback. So a mesh can contain paved and
+fallback curves.</p>
+<h3 id="the-two-fallbacks">The two fallbacks<a class="headerlink" href="#the-two-fallbacks" title="Permanent link">&para;</a></h3>
+<p>The fallbacks differ for the two kinds of curves:</p>
+<ul>
+<li><strong>Outer and inner boundaries: <a href="#fallback-for-outer-and-inner-boundaries-projection">projection</a></strong>
+  ("cookie cutter"). The elements outside of the domain or too close to the boundary have been
+  removed, and the ragged boundary edges that are left are projected onto the curve to create a new
+  layer of boundary elements.</li>
+<li><strong>Interfaces: <a href="#fallback-for-interfaces-moving-grid-nodes-onto-the-curve">moving grid nodes onto the curve</a></strong>.
+  Projection does not work for an interface, because both sides must share the nodes on the curve
+  for the mesh to stay conforming. Instead, the closed path of existing edges of the background grid
+  chosen in step 3 stays on the curve, and the elements next to it are split with templates so that
+  they have reasonable shapes on both sides.</li>
+</ul>
+<h2 id="assumptions">Assumptions<a class="headerlink" href="#assumptions" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Every interface is a closed chain, oriented counter-clockwise, and does not cross any other
+  boundary or interface curve. As for other boundaries, crossings are only roughly checked
+  (see <a href="../assumptions-and-algorithms/">Assumptions and Algorithms</a>).</li>
+<li>The background grid (possibly together with targeted <code>REFINEMENT_REGIONS</code>) is fine enough to resolve the curve.
+  For example, small features, like a thin tip or a narrow gap between two curves, must span a few elements.
+  The sizer uses the distance across the inside and the outside of an interface to make sure of this.
+  A curve segment that is smaller than the local element size cannot be resolved, which can lead to poor meshes or failure.
+  For the template (fallback) methodology this is especially important.
+  Paving sizes the elements along an interface from the curve itself and its local behavior (see <a href="#paving">Paving</a>).</li>
+<li>With the <a href="#fallback-for-interfaces-moving-grid-nodes-onto-the-curve">interface fallback</a>, acute corners of an interface
+  (below about 75°, i.e. a reflex angle above about 285° on the other side)
+  are not handled well. The elements near the tip or such corners in the domain can be poorly shaped or folded, and folds there are not
+  always caught by the Jacobian and area checks in the statistics, so check such meshes visually.</li>
+<li>Interfaces that are embedded in other interfaces are defined after the interfaces that contain
+  them. Only the material assignment depends on this ("painter's algorithm").</li>
+<li>In the chain parameter <span class="arithmatex">\(t\in[0,1]\)</span>, each of the <span class="arithmatex">\(n\)</span> curves of a chain gets an equal interval,
+  so the joints are at <span class="arithmatex">\(t = k/n\)</span>. The parameter is not proportional to arc length.</li>
+<li>
+<p>At a joint, the chain is either smooth or has a corner. Corners are found from the angle
+  between the curves at the joint (<code>JointClassification</code>), see the following table, with the
+  interior angle <span class="arithmatex">\(\alpha\)</span> measured on the side of the elements:</p>
+<table>
+<thead>
+<tr>
+<th>Joint type</th>
+<th>Interior angle</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ROW_END</code></td>
+<td><span class="arithmatex">\(\alpha \le 120^\circ\)</span></td>
+</tr>
+<tr>
+<td><code>ROW_SIDE</code> (smooth)</td>
+<td><span class="arithmatex">\(120^\circ &lt; \alpha &lt; 207^\circ\)</span></td>
+</tr>
+<tr>
+<td><code>ROW_CORNER</code></td>
+<td><span class="arithmatex">\(207^\circ \le \alpha \le 300^\circ\)</span></td>
+</tr>
+<tr>
+<td><code>ROW_REVERSAL</code></td>
+<td><span class="arithmatex">\(\alpha &gt; 300^\circ\)</span></td>
+</tr>
+</tbody>
+</table>
+<p>An interface curve has elements on both sides, so the angle is <span class="arithmatex">\(\alpha\)</span> on one side
+and <span class="arithmatex">\(360^\circ - \alpha\)</span> on the other.
+The joint type only describes one side, so the interface code decides from the actual
+angle between the edges where it matters (e.g. for the corner constraints in the smoother).
+- Corners of an interface are expected at the joints of its chain. Paving always puts a node at each
+  joint, but a sharp bend inside a single curve (e.g. a spline through a corner) is only treated as
+  strong curvature, which gives small elements there, not as a corner.</p>
+</li>
+</ul>
+<h2 id="preparing-the-curves">Preparing the curves<a class="headerlink" href="#preparing-the-curves" title="Permanent link">&para;</a></h2>
+<p>These steps run for every chain before paving (steps 1 to 5 above). For the outer and inner
+boundaries, they are the long-standing cookie cutter steps: the elements outside of the domain or too
+close to a boundary are removed (<code>MarkExteriorElements</code>, see <a href="../how-hohqmesh-works/">How HOHQMesh Works</a>),
+which leaves a ragged boundary of element edges. An interface keeps the elements on both sides, so
+there is no ragged edge and its path has to be chosen, as described here.</p>
+<h3 id="sizing">Sizing<a class="headerlink" href="#sizing" title="Permanent link">&para;</a></h3>
+<p>Along every curve, the sizer refines the background grid by the radius of curvature of the curve, the
+<a href="../error-controlled-adaptive-meshing/">error-controlled sizes</a> of boundary optimization, and the
+refinement regions. It also refines it so that there are sufficient elements between curves that face
+each other and across thin parts of an interface curve. As an interface is meshed on both sides, the
+distance from an interface curve to itself counts interior as well as across its exterior, depending
+on the concavity of the curve (<code>Sizer.f90</code>).
+The distances are found by searches over the points of the segmented curves, which
+are copied into plain arrays and filtered with bounding boxes to keep large models (with many curve
+segments or with many points) computationally efficient.</p>
+<h3 id="marking-interface-elements">Marking interface elements<a class="headerlink" href="#marking-interface-elements" title="Permanent link">&para;</a></h3>
+<p><code>MarkInterfaceElements</code> (<code>MeshGeneratorMethods.f90</code>) loops over the interface curves and the
+elements of the background grid mesh. The four corners of each element are classified with the
+winding number of the segmented curve, as <code>INSIDE</code> (<span class="arithmatex">\(|w| &gt; 0.6\)</span>) or <code>OUTSIDE</code> (<span class="arithmatex">\(w = 0\)</span>). An element
+with corners on both sides straddles the curve. An element whose corners are all on one side is
+still marked if a point of the curve, or a point interpolated along a curve segment, lies inside
+the element. The nodes of a marked element get the chain ID of the curve (<code>bCurveChainID</code>).</p>
+<h3 id="choosing-the-interface-path">Choosing the interface path<a class="headerlink" href="#choosing-the-interface-path" title="Permanent link">&para;</a></h3>
+<p>The edges that will be moved onto the interface curve are chosen in
+<code>CollectInterfaceEdgesFromElementSides</code> (<code>MeshBoundaryMethods.f90</code>). The idea is to classify
+whole elements, not nodes, as inside or outside of the curve. The interface path is then the set
+of edges between an inside and an outside element:</p>
+<ol>
+<li>
+<p>Each element is classified by its centroid. If the centroid is within a quarter of the
+   element size of the curve, the fraction of the element's area inside the curve decides
+   (inside if more than one half, <code>elementInsideFraction</code>).</p>
+</li>
+<li>
+<p>Only the largest connected inside region and the largest connected outside region are kept.
+   All other regions are switched to the other side (<code>MergeDisconnectedRegions</code>), so that a single
+   loop separates them.</p>
+</li>
+<li>
+<p>An element with three or more interface edges is a one element wide bump or notch. For
+   example, the "bump" inside element <code>B</code> below has outside neighbors on three of its sides, where the
+   interface edges are marked by <code>‖</code> and <code>=</code>:</p>
+<div class="highlight"><pre><span></span><code>   outside   outside   outside
+  +--------+=========+--------+
+  | outside‖    B    ‖ outside|
+  +========+---------+========+
+   inside    inside    inside
+</code></pre></div>
+<p>The interface path would wrap around <code>B</code> along three of its edges, which touch all four of its
+nodes. All four nodes would then be moved onto a short, nearly straight piece of the curve,
+which flattens <code>B</code> into a sliver or folds it. Switching <code>B</code> to the other side straightens the
+path, so that only one of its edges lies on the interface:</p>
+<div class="highlight"><pre><span></span><code>  +--------+---------+--------+
+  | outside|    B    | outside|
+  +========+=========+========+
+   inside    inside    inside
+</code></pre></div>
+<p>Now only two nodes of the "bump" element <code>B</code> are moved onto the curve and it keeps a regular quadrilateral
+shape. The interface curve passes close to <code>B</code>, so the cost is only that those two nodes move a
+little farther to reach it. A notch, i.e. an outside element that reaches one element deep
+into an inside region, is treated similarly.</p>
+</li>
+<li>
+<p>An element whose two interface edges meet at a node would have three nodes on the curve:
+   the shared node and the two nodes at the other ends of the edges. If the curve between the two end nodes has a
+   corner that points toward the element, as at a reflex corner, the element would wrap around that corner
+   and fold once its nodes are moved onto the curve. It is
+   switched (once) so that the path runs through its fourth node, which then takes the corner
+   (<code>flipCornerWrappingElements</code>, <code>FindCornerTowardPoint</code>). The switch is skipped if a
+   neighboring node already takes the corner.</p>
+</li>
+<li>
+<p>A node with more than two interface edges is a "pinch". The least certain element touching
+   it, i.e. the one with an inside fraction closest to one half, is switched. One pinch is
+   removed at a time.</p>
+</li>
+</ol>
+<p>Steps 2 to 5 are repeated until no pinch elements remain, at most 100 times. If pinches remain, a
+warning is posted. Finally, <code>PruneInterfaceEdges</code> removes dangling
+edges and chords that are left at thin features, so that every node of the path has exactly two
+interface edges. The nodes of the path are marked <code>INSIDE</code>, which here means "on the interface",
+and their edges get the type <code>ON_INTERFACE</code>.</p>
+<h3 id="moving-the-nodes-onto-the-curve">Moving the nodes onto the curve<a class="headerlink" href="#moving-the-nodes-onto-the-curve" title="Permanent link">&para;</a></h3>
+<p>Unlike for outer and inner boundaries, no boundary elements are generated for an interface.
+The nodes of the path are associated with the nearest location on the interface curve
+(<code>LocateEdgeImagesOnBoundaries</code>, <code>AssociateBoundaryEdgesToCurve</code>) and moved there
+(<code>MoveInterfaceNodesToBoundary</code>). The nearest location on an interface curve is found by sampling the
+curve parameter in a window around the previous guess before refining with <code>fmin</code>
+(<code>ParametrizationAtPointNear</code>). This avoids finding a point on the wrong side of a thin
+region of the domain, where the distance has more than one local minimum.</p>
+<h3 id="joints-pinning-nodes-and-deciding-ties">Joints: pinning nodes and deciding ties<a class="headerlink" href="#joints-pinning-nodes-and-deciding-ties" title="Permanent link">&para;</a></h3>
+<p>After the nodes are on the interface curve, each joint of the chain gets one node pinned to it in <code>FlagEndNodes</code> (<code>MeshGeneratorMethods.f90</code>).
+This is what keeps corners of the interface sharp.</p>
+<ul>
+<li><strong>Interior joints</strong> (<span class="arithmatex">\(t = k/n\)</span>, <span class="arithmatex">\(k = 1,\dots,n-1\)</span>): the node whose chain parameter
+  <code>gWhereOnBoundary</code> is closest to <span class="arithmatex">\(k/n\)</span> is pinned. The comparison is a strict over the nodes
+  in the order of the boundary path, so if two nodes are equally close, the first one in the
+  path wins. The distance is measured in the chain parameter, not in arc length.</li>
+<li><strong>The start/end joint</strong> (<span class="arithmatex">\(t = 0 \equiv 1\)</span>): the node with the smallest parameter <span class="arithmatex">\(t_0\)</span> and the
+  node with the largest parameter <span class="arithmatex">\(t_1\)</span> are compared. If <span class="arithmatex">\(t_0 &lt; 1 - t_1\)</span> the first one is
+  pinned to <span class="arithmatex">\(t = 0\)</span>, otherwise (including a tie) the second one is pinned to <span class="arithmatex">\(t = 1\)</span>.</li>
+<li><strong>Row reversals</strong>: all nodes within the minimization tolerance of the reversal point are
+  pinned to it, since more than one node can be closest to it.</li>
+</ul>
+<p>A pinned node gets <code>whereOnBoundary = 0</code> (or <code>1</code>) on its curve and the joint classification as its
+node type. There is no check that the same node is the closest node to two joints. If a curve of
+the chain is shorter than the local element size, the later joint takes the node.</p>
+<p>After this, the nodes in between are spread out (<code>SpreadCollapsedBoundaryLocations</code>). A node that is not
+pinned is moved to the parametric midpoint of its neighbors provided its location is not ahead of its
+neighbor along the curve, or if the distance to a neighbor on the curve is less than <code>0.4</code> times the
+length of the original grid edge. For an interface that is not paved, <code>MoveInterfaceNodesToImages</code>
+then puts the nodes at their new locations (see the
+<a href="#fallback-for-interfaces-moving-grid-nodes-onto-the-curve">interface fallback</a>). Paving keeps only
+the pinned nodes.</p>
+<p>Later, whenever the nodes are put back on the curve (<code>FindCurveLocationsforNodes</code>), a node that
+is not pinned and runs into the end of its curve stays where it was instead of collapsing onto the
+pinned node at the joint. Pinned nodes are kept fixed during smoothing (<code>SetNodeActiveStatus</code>).
+All other interface nodes slide along the curve where the smoother removes the normal component of
+their acceleration. This matches the strategy used for nodes on a physical boundary.</p>
+<h2 id="paving">Paving<a class="headerlink" href="#paving" title="Permanent link">&para;</a></h2>
+<p>Paving, or advancing front meshing, is an approach where the
+elements are built from the boundary geometry, one row at a time.
+In HOHQMesh it is used locally, in a band along each curve: on one side of an outer or inner
+boundary, and on both sides of an interface.
+The rest of the domain keeps the elements of the
+background grid and applies the algorithm of Schneiders that uses templates.
+Compared with the fallbacks, projection and moving grid nodes onto the curve, paving offers three advantages:</p>
+<ul>
+<li>The element size along the curve is computed from its geometry at each point, i.e. curvature,
+  its length between joints, and its distance to itself and to other curves. The fallbacks use the
+  nodes of the background grid instead, whose cells are refined toward the curve by similar criteria
+  but only in steps of two, and whose nodes fall wherever the grid meets the curve.</li>
+<li>Every joint of the chain gets a node, so the corners of the interface are kept sharp.</li>
+<li>The first row of elements on each side of an interface is aligned with the respective curve
+  from the start, so no elements need to be split.</li>
+</ul>
+<p>The routines are in <code>MeshGeneratorMethods.f90</code>. The steps are described below for an interface,
+which is paved on both sides. The outer and inner boundaries are paved on one side only. How that differs from the steps is described in
+<a href="#paving-the-outer-and-inner-boundaries">Paving the outer and inner boundaries</a>.
+The main steps for one chain are:</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>What is done</th>
+<th>Main routines</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Sample the curve and find the element sizes along it</td>
+<td><code>SampleInterfaceChain</code>, <code>InterfaceCurveSizes</code></td>
+</tr>
+<tr>
+<td>2</td>
+<td>Choose the band of elements to remove, keeping elements on the edge of the mesh and making the band edge one simple loop on each side of the curve</td>
+<td><code>PaveInterfaceWithBand</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td>Place the nodes on the curve</td>
+<td><code>PaveInterfaceWithBand</code></td>
+</tr>
+<tr>
+<td>4</td>
+<td>Pave one row of elements on each side of the curve</td>
+<td><code>PaveRow</code></td>
+</tr>
+<tr>
+<td>5</td>
+<td>Fill the gap between each new row and the edge of the band</td>
+<td><code>FillBetweenLoops</code>, <code>SplitFill</code>, <code>RemoveDoublets</code></td>
+</tr>
+<tr>
+<td>6</td>
+<td>Try three band widths (of increasing size), apply the best result</td>
+<td><code>PaveInterface</code>, <code>worstQuadQuality</code>, <code>CommitPavePlan</code></td>
+</tr>
+</tbody>
+</table>
+<p>Steps 2 through 5 work on a copy of the local geometry. They compute the list of elements to
+remove, the positions of the new nodes on the curve and in the band, the new quads, and the quality
+of the worst one, but they do not change the mesh. This result, the <em>plan</em>, is applied in step 6
+only for the best band width.
+After this choice, the band elements are removed, the new nodes are created, and the
+new quads are added.</p>
+<p>The plan for a particular band width is discarded, and the next width is tried, if</p>
+<ul>
+<li>the edge of the band does not form exactly one loop on the outside AND at most one loop on the inside of the curve (step 2)</li>
+<li>the edge of the band forms more than 32 loops (step 2)</li>
+<li>there would be fewer than four nodes on the curve (step 3)</li>
+<li>no valid row of elements can be paved along the curve (step 4)</li>
+<li>the gap between the new row and the edge of the band cannot be filled with quads (step 5)</li>
+<li>the band is one of the two wider ones and it contains a node of another curve (step 6)</li>
+</ul>
+<p>If the plans for all three widths are discarded, the mesh is unchanged and the chain is meshed with
+its fallback.</p>
+<h3 id="paving-the-outer-and-inner-boundaries">Paving the outer and inner boundaries<a class="headerlink" href="#paving-the-outer-and-inner-boundaries" title="Permanent link">&para;</a></h3>
+<p>The outer and inner boundaries are paved by the same steps, before the interfaces, so that the
+interface bands keep clear of their new nodes. The differences are:</p>
+<ul>
+<li>The mesh is on one side of the curve only: the side of most of the nodes of the ragged boundary edges
+  of the chain. Only that side gets a band edge loop, a paving row and a fill. The band may not reach the
+  other side, since there are no elements there.</li>
+<li>The element size along the curve (<a href="#1-sizes-along-the-curve">step 1</a>) is also at most the size of the cell of the quadtree grid at
+  the curve. The sizer refined the grid for the curvature of the boundary curves and the distances
+  between them, so the paving follows the same sizes as the elements it replaces. The curvature size
+  uses <code>paveBoundaryMaxTurn</code> (30°), but it never makes an element smaller than
+  <code>paveBoundaryMinSizeFraction</code> of the cell size. It refines only where a tight bend falls
+  inside one cell, e.g., the nose of an airfoil, which would otherwise be wrapped by one or two element
+  sides. Without the lower limit, the curvature next to a sharp joint gives rings of tiny elements.
+  An interface keeps the full curvature size: where curves are close, the grid is finer than the curve
+  itself needs, which would give many more elements along the interface.</li>
+<li>The new nodes on the chords of the fill (<a href="#5-filling-the-gap">step 5</a>) are spaced like the edges at the ends of the chord
+  and grow from there to the size of the grid cell inside: at a distance <span class="arithmatex">\(s\)</span> from an end with edges of
+  length <span class="arithmatex">\(h_e\)</span>, the size is at most <span class="arithmatex">\(h_e + s/2\)</span> (<code>chordSpacing</code>), and the nodes are placed at equal steps
+  of the number of elements along the chord. This matters where the band removes all elements of a
+  region, e.g. across a narrow channel: spacing the chord like its ends alone would keep the size at the
+  curve across the whole region, where the grid grows away from the curve.</li>
+<li>The grid itself is released before paving. Its cell sizes are kept in a <code>QuadTreeSizes</code> copy of
+  plain arrays, which <code>quadTreeSizeAt</code> searches.</li>
+<li>A boundary for which paving fails is meshed by
+  <a href="#fallback-for-outer-and-inner-boundaries-projection">projection</a>.</li>
+</ul>
+<h4 id="the-background-grid-along-inner-boundaries">The background grid along inner boundaries<a class="headerlink" href="#the-background-grid-along-inner-boundaries" title="Permanent link">&para;</a></h4>
+<p>Paving puts at least <code>minNumberOfElementsInsideArea</code> (4) elements across the smaller extent of a
+chain (see <a href="#1-sizes-along-the-curve">Sizes along the curve</a>). The sizer applies the same rule to
+the quadtree grid (<code>ComputeInterfaceCurveScales</code> in <code>Sizer.f90</code>): along an interface chain, cells are at most
+that size; along an inner boundary, at most <code>innerBoundaryCellSizeFactor</code> (1.5) times that size. Without it, a small isolated body,
+e.g. an airfoil in a coarse far field, had cells along it up to four times the spacing of its paved
+nodes. The fill then had to make that jump within the narrow band, which left rosettes of irregular
+elements around it. The quadtree grid now grades the size out to the background, with at most a
+factor of two between neighboring cells.</p>
+<p>The factor 1.5 allows for the cell sizes being powers of two: a cell of exactly the paving size
+would often be refined to almost half of it, which adds many elements along the curve for little
+gain. The outer boundary has its own rule, the same size anywhere inside its bounding box.</p>
+<p>A wider band (the wider widths below) must not reach another curve. If it does, that width fails
+and the next one is tried.</p>
+<h4 id="cracks">Cracks<a class="headerlink" href="#cracks" title="Permanent link">&para;</a></h4>
+<p>A crack is a slit of zero width: the mesh is on both sides of it, but the two sides share no edges.
+For the input, see <a href="../the-model/">The Model</a>. Meshing does not see the open curves of the <code>CRACK_BOUNDARIES</code> block.
+<code>ConstructCrackNetworks</code> (<code>SMModel.f90</code>) turns them into closed chains of
+the outer and inner boundaries, and from then on a crack is paved like a one-sided boundary, with the differences listed below.</p>
+<p><strong>The chains.</strong> The cracks are cut where an end lies on another crack or on the outer boundary (within <code>CRACK_JOIN_FRACTION</code>, 1% of the length of the shortest crack;
+the end is moved onto the other curve), and where two curves cross.
+Parts of a crack outside of the domain are dropped.
+The pieces between the cuts are the edges of a graph.
+Each piece of a crack gets two half edges, one
+along each face: forward, named <code>&lt;name&gt;_1</code>, and backward, <code>&lt;name&gt;_2</code>. A piece of the outer boundary gets one, with the domain on its left.
+A walk follows the half edges with the domain on its left;
+at each graph node it takes the next half edge clockwise from the one it came along, which at a crack tip is the way back.
+Each walk becomes a chain:</p>
+<ul>
+<li>A walk around cracks that do not touch the outer boundary encloses no area. It becomes an inner
+  boundary chain, marked <code>isCrack</code>. Its curve goes out along one face and back along the other.</li>
+<li>The walks that contain pieces of the outer boundary go around the parts into which the cracks cut
+  the domain. The first one replaces the outer boundary. Without an <code>OUTER_BOUNDARY</code> it replaces
+  the box of the background grid (<code>outerBoundaryFromBox</code>), which gets the names <code>Bottom</code>, <code>Right</code>,
+  <code>Top</code> and <code>Left</code>. Every other walk becomes an inner chain marked <code>isRegion</code>, with the mesh <em>inside</em>, like the outer boundary.</li>
+<li>A walk of crack pieces that encloses area (cracks forming a closed loop) is an error, as this should be made an <strong>interface boundary</strong>.</li>
+</ul>
+<p>Each curve of these chains records where it came from via <code>crackPiece</code> (+p or -p for piece p forward or
+backward, 0 for the outer boundary), <code>crackMirror</code> (the curve of the other face of the same piece
+in the same chain, 0 if there is none), and <code>crackJunction</code> (the junction of cracks at its start, if the chain passes there more than once).
+These are copied to the segmented chains of the sizer.</p>
+<p><strong>Sizing.</strong> The two faces of a crack lie on top of each other. For the proximity sizes they are not
+two curves close together, which would refine the grid down to nothing. In the sizer
+(<code>SetCrackMirrors</code>, <code>isAcrossCrack</code>) and in the paving sizes (<code>InterfaceCurveSizes</code>), a point and
+the point of the other face at the same place (its mirror, at the fraction <span class="arithmatex">\(1-f\)</span> of the other
+curve) are not counted. Neither are two points near the same junction of cracks, which are close in
+the network although far apart along the chain. The size that fits elements across the inside of
+the curve (<code>minNumberOfElementsInsideArea</code>) does not apply, since a crack has no inside. The two
+faces then get the same sizes, the smaller of each sample and its mirror, so that their nodes are at
+the same places. Where the faces of a piece are on two chains (a crack cutting the domain), the
+chains are paved one after the other. All of their curves are therefore sampled first with the same
+number of samples per curve, and the smallest sizes of each piece are gathered
+(<code>MatchCrackFaceSizes</code>); both chains are then paved with them.
+The total number of edges on a chain must be even (the fill needs an even number).
+When the count is rounded up to make it so, the edge
+is added on a piece of the outer boundary, so both faces keep the same number.</p>
+<p><strong>The band.</strong> A chain of an interior crack encloses no area, so its orientation cannot come from the sign of its area.
+So, the walk has the mesh on its left.
+The elements across a crack are removed by the band like any others.
+When the cracks cut the domain into parts, <code>MarkExteriorElements</code> also
+removes the elements that the outer chain or an <code>isRegion</code> chain passes through, and those with
+nodes in two parts, so that no element bridges a crack.</p>
+<p><strong>The row.</strong> Along a crack, the front doubles back on itself (<code>isCrack</code> in <code>PaveRow</code>):</p>
+<ul>
+<li>At a tip, both neighbors of the node lie in the same direction (cosine above <code>CRACK_TIP_COSINE</code>,
+  0.999). The angle, 0° or 360°, would be decided by roundoff, so it is set to 360°, and the tip gets a fan of four (<code>paveFan4Angle</code>).</li>
+<li>The nodes of the other face lie on the front itself, not ahead of the row,
+  so they do not limit its height.
+  A node limits the height of the row at another only if it is ahead of it,
+  at a cosine above <code>CRACK_AHEAD_COSINE</code> (0.1) to the row direction and
+  further ahead than <code>CRACK_FRONT_TOLERANCE</code> (1e-6) times the front spacing.
+  A node of the other face at the same place differs by roundoff only, in any direction.</li>
+</ul>
+<p>The paved row then has separate nodes on the two faces, at the same positions, and shares the node at each tip.
+Where cracks meet, each region between them gets its own node at the junction.</p>
+<p><strong>No fallback.</strong> Projection cannot mesh a crack, so a crack is always paved, even with the developer switch <code>pavingEnabled</code> off.
+If paving fails, <code>GenerateQuadMeshFromGrid</code> returns
+<code>CRACK_PAVING_ERROR_CODE</code>, and the mesh is generated again with half the background grid size (as for any failure there).
+If that fails too, the program stops.</p>
+<p><strong>Smoothing.</strong> At a crack tip the two sides of the corner are the same line. The rays for the fan
+(see <a href="#topology-cleanup-and-the-first-smoothing">Topology cleanup and the first smoothing</a>) built
+from each side of the corner would coincide, so the ray from the second side
+is the mirror image of the one from the first in the bisector.</p>
+<h3 id="1-sizes-along-the-curve">1. Sizes along the curve<a class="headerlink" href="#1-sizes-along-the-curve" title="Permanent link">&para;</a></h3>
+<p>Each chain is sampled at equal steps of its parameter, 2,000 samples per curve, or fewer for
+a chain of many curves so that the total number of samples stays near 40,000 (at least 200 per curve).
+<code>InterfaceCurveSizes</code> then sets the element size <span class="arithmatex">\(h\)</span> at each sample to be the smallest of:</p>
+<ul>
+<li>the <strong>control size</strong> of the sizer (the base size and the refinement regions), limited so that
+  at least <code>minNumberOfElementsInsideArea</code> elements fit across the extent of the curve,</li>
+<li>the <strong>curvature size</strong>, at which an element spans at most <code>paveMaxTurn</code> (30°) of turning of the
+  curve (<code>paveBoundaryMaxTurn</code> for an outer or inner boundary, see below). The turning is summed over a window one size long, which is found iteratively, and it is
+  not summed across a joint, so a corner of the chain does not make the elements next to it small,</li>
+<li>the <strong>proximity size</strong>, either<ul>
+<li>the distance divided by 2 to a part of the same curve that is near in space but at least three
+  times as far along the curve, e.g. across a thin strip, a slot or a narrow channel. A strip
+  then gets about two elements across. The two parts are left out if exactly one joint lies between
+  them: they are then the two sides of one corner, which come arbitrarily close near its tip, or</li>
+<li>the distance divided by <code>closeCurveFactor</code> (3.25) to a node of another curve that is still in the mesh.</li>
+</ul>
+</li>
+</ul>
+<p>The sizes are then graded so that they grow by at most half the distance along the curve. The
+sizes used for the band (<code>hBand</code>) end here. The sizes used to place the nodes on the curve (<code>hs</code>)
+are, in addition, at most the length of the piece of the chain between two joints, so that every
+curve of the chain gets at least one edge, and graded again.</p>
+<h3 id="2-the-band">2. The band<a class="headerlink" href="#2-the-band" title="Permanent link">&para;</a></h3>
+<p>All elements with a node closer to the curve than <code>paveBandWidth</code> (1.5) times <code>hBand</code> at the nearest
+point of the curve are removed, together with all elements that touch a node of the interface path.
+Elements with a node on another curve stay out of the band, unless they also touch a node of this
+curve. Paving would otherwise move those nodes off their own curve, whose boundary edges have already
+been gathered.
+The band is then made "simple", so that its edge forms clean loops:</p>
+<ul>
+<li>An element with three or more sides on the band is added to it.</li>
+<li>At a node where the edge of the band touches itself, all elements around the node are added to the band.
+  If one of them has a node on another curve, paving fails for this band width.</li>
+<li>Elements with a side on the edge of the mesh, i.e. at an outer or inner boundary, are kept. A band
+  can therefore reach the boundary, but it does not remove the elements there, and the boundary
+  elements are generated later as usual.</li>
+</ul>
+<p>The edge of the band <strong>must</strong> then be one loop outside of the curve and at most one loop inside of it.
+No loop inside means that the entire inside of the curve is in the band. If there are more loops, the
+band has cut the elements on one side of the curve into separate islands, e.g. where the curve passes
+close to a boundary. The largest group of connected elements on each side of the curve is kept. The
+other islands are added to the band and paved over, also an island with a node on another curve,
+since that curve is paved later from its geometry. The <a href="#5-filling-the-gap">fill step</a> spaces its
+new nodes like the edges around them, so an island paved over is meshed again at about the size
+of its own elements.</p>
+<p>The band is then made "simple" again, where its loops are checked. This is done up to four times
+for one band width before paving fails for this band width.</p>
+<h3 id="3-nodes-on-the-curve">3. Nodes on the curve<a class="headerlink" href="#3-nodes-on-the-curve" title="Permanent link">&para;</a></h3>
+<p>A node is put at each joint of the chain. Between two joints, the number of edges is the
+integral of <span class="arithmatex">\(1/h\)</span> along the curve, rounded, and the nodes are placed at equal steps of that integral,
+so that the edges follow the sizes <code>hs</code>. The node pinned to a joint in
+<a href="#joints-pinning-nodes-and-deciding-ties">the preparation</a> is reused at that joint, so the joint keeps its node type.
+The other nodes on the curve are new.</p>
+<p>A region that is filled with quadrilaterals must have an even number of edges on its boundary. The
+loop of the band edge inside the curve is the edge of a region of quadrilaterals, so it always has an even number of edges.
+The loop outside of the curve need not be, since the region outside of it can also be
+bounded by other curves. The number of nodes on the curve is therefore chosen with the same parity as
+the outside loop, by adding one edge to the piece whose rounding lost the most. Both sides share the
+nodes on the curve.</p>
+<h3 id="4-first-row-of-paved-elements">4. First row of paved elements<a class="headerlink" href="#4-first-row-of-paved-elements" title="Permanent link">&para;</a></h3>
+<p><code>PaveRow</code> adds one row of elements on each side of the curve, along the polygon of the curve nodes.
+A new node is placed off the curve, along the bisector of the angle <span class="arithmatex">\(\theta\)</span> at each curve node.
+Its distance from the curve node is normally 0.8 times the mean length of the two curve edges at
+that node. In a thin part of the region, the row could run into the other side. So, the distance is
+also limited to 0.45 times the distance to the nearest other node of the curve or of the band edge.
+A curve node behind the node being paved, on the other side of the curve, does not count, since the
+row grows away from it. Otherwise the thickness of a thin body, e.g. near the trailing edge of an
+airfoil, would pinch the row. Along a crack, the nodes of the other face do not count either (see
+<a href="#cracks">Cracks</a>).
+How many elements a curve node gets depends on <span class="arithmatex">\(\theta\)</span>, the angle on the side being paved:</p>
+<table>
+<thead>
+<tr>
+<th>Angle at the curve node</th>
+<th>Elements at the node</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><span class="arithmatex">\(\theta &lt;\)</span> <code>paveWedgeAngle</code> (120°)</td>
+<td>one, a "wedge"</td>
+<td>the node is a corner of a single element, which closes the row at an acute corner</td>
+</tr>
+<tr>
+<td><span class="arithmatex">\(\theta &gt;\)</span> <code>paveFanAngle</code> (240°)</td>
+<td>three, a "fan"</td>
+<td>the reflex angle is split into three angles of about 90°</td>
+</tr>
+<tr>
+<td><span class="arithmatex">\(\theta &gt;\)</span> <code>paveFan4Angle</code> (300°)</td>
+<td>four</td>
+<td>at a very sharp corner, e.g. the trailing edge of an airfoil, three elements would have angles well above 90° and a kite in the middle that points along the wake. Four elements put an edge along the bisector</td>
+</tr>
+<tr>
+<td>otherwise</td>
+<td>two</td>
+<td>a regular row</td>
+</tr>
+</tbody>
+</table>
+<p>At a wedge, the two neighbors of the corner node do not get nodes of their own.
+The wedge element is completed by the node opposite to the corner, at the fourth corner of a parallelogram.
+Two wedges are not put next to each other.
+A wedge assumes that the front goes on straight past both neighbors of the corner. If the front turns
+sharply again one short edge later, the element next to the wedge folds whatever the distance from the curve.
+The row is then paved again without a wedge at that corner, so that its neighbor gets the wedge if
+its angle is small enough.</p>
+<p>The new row is rejected if one of its elements is folded, or if the new front crosses itself or the
+band edge.
+In that case the row is tried again with half the distance from the curve, down to a tenth of it, before paving fails for this band width.</p>
+<h3 id="5-filling-the-gap">5. Filling the gap<a class="headerlink" href="#5-filling-the-gap" title="Permanent link">&para;</a></h3>
+<p>The region between the new front and the band edge is filled with quadrilaterals in <code>FillBetweenLoops</code>:</p>
+<ul>
+<li>If there is no band edge on this side (the whole inside of a curve is in the band), the front
+  itself is the polygon to fill.</li>
+<li>Otherwise, two chords connect the front to the band edge, roughly opposite to each other, which cuts the
+  region into two polygons. The chords are tried from the shortest pairs of nodes, and a chord must not
+  cross either loop. New nodes are placed along each chord, about as far apart as the edges of the front and of the band edge at the
+  two ends of the chord, with the parity that gives both polygons an even number of nodes.</li>
+</ul>
+<p>Each polygon is then split into quadrilaterals by <code>SplitFill</code>. It cuts the polygon recursively along
+the chord that best splits the angles at its two ends. The new nodes along the chord are spaced like
+the polygon edges at its ends, and a chord whose length is close to a whole number of those spacings
+is preferred. Nodes that already end a chord are penalized, which keeps the valence low. A four-sided polygon is an element. Finally, <code>RemoveDoublets</code> merges the two elements at
+a new node that has only two elements, since its angles would be near 180° in both and
+smoothing cannot fix that.</p>
+<h3 id="6-band-widths-and-the-choice">6. Band widths and the choice<a class="headerlink" href="#6-band-widths-and-the-choice" title="Permanent link">&para;</a></h3>
+<p>The best width of the band depends on the curve and its neighbors. A wider band leaves more room to
+grade from the size along the curve to the size of the background grid, but it can run into other curves.
+<code>PaveInterface</code>, thus, plans the paving for three widths: 1, 4/3 and 3/2 times <code>paveBandWidth</code>. A
+wider band is rejected if it would remove an element with a node on another curve, since the paved
+regions of two nearby curves would then meet in the gap between them and squeeze the elements there.</p>
+<p>Each successful plan is scored by <code>worstQuadQuality</code> in three steps:</p>
+<ol>
+<li>A copy of the plan's new interior nodes is smoothed with 20 Laplace passes, which is a cheap
+   prediction of how the smoother would move the nodes later.</li>
+<li>The quality of each new element is computed. The smallest sine of the angles of each element times the ratio of
+   its shortest to its longest side. Both flat and stretched elements therefore score low. The angles
+   at the nodes of the band edge are left out, since the smoother moves those nodes later as well.</li>
+<li>The score of the plan is the mean quality of the worst tenth of the new elements.</li>
+</ol>
+<p>The plan with the highest score is applied. <code>CommitPavePlan</code> applies the winning plan where
+it removes the elements of the band and adds the new nodes and elements,
+and the chain is marked as paved (<code>chainWasPaved</code>).</p>
+<h3 id="after-paving">After paving<a class="headerlink" href="#after-paving" title="Permanent link">&para;</a></h3>
+<p>The paved elements then go through the same cleanup and smoothing as the rest of the mesh.
+The nodes on a paved curve keep the spacing that paving gave them, and the first row of elements
+is left as it is, since it is already aligned with the curve.
+During smoothing, the nodes on the curve slide along it and the nodes at the joints stay fixed.
+An edge between two nodes of a paved curve may not get shorter than 3/4 of its length at the start of each smoothing (<code>MIN_PAVED_EDGE_FRACTION</code> in <code>SpringMeshSmoother.f90</code>).
+Otherwise the springs of squeezed elements, e.g. at the tip of a narrow wedge,
+can pull a node along the curve almost onto its neighbor and leave a sliver there.</p>
+<h3 id="limitations">Limitations<a class="headerlink" href="#limitations" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Paving is not guaranteed to succeed. A chain for which all three band widths fail (see the
+  <a href="#paving">list of failure cases</a>) is meshed with its fallback. Its mesh then has
+  the quality of the fallback, not of paving. <code>ReportPavingFailures</code> warns about such a chain once
+  the mesh is done, with the reason the default band failed (<code>PAVE_FAILED_*</code>, set at each exit of
+  <code>PaveInterfaceWithBand</code>). It also warns about inverted elements, naming the chains they touch and
+  marking those that were not paved. A crack has no fallback (see <a href="#cracks">Cracks</a>).</li>
+<li>A crack cannot yet touch an inner or interface boundary, and cracks that meet at a sharp angle (below about 40°) tend to give elements with small angles.</li>
+<li>Where the band of a chain cuts part of the mesh off from the rest, e.g. between a curve and the
+  outer boundary, that part is <a href="#2-the-band">paved over</a>. It is meshed again at about the size of its
+  own elements, but its shape can change.</li>
+</ul>
+<h3 id="settings">Settings<a class="headerlink" href="#settings" title="Permanent link">&para;</a></h3>
+<p>All chains are paved. The settings are in <code>ProgramGlobals.f90</code> only:</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pavingEnabled</code></td>
+<td>true</td>
+<td>developer switch: off, every chain uses its fallback. The test suite meshes the control files listed in <code>Benchmarks/BenchmarkFallbackFiles.txt</code> a second time with it off to test the fallbacks</td>
+</tr>
+<tr>
+<td><code>paveBandWidth</code></td>
+<td>1.5</td>
+<td>width of the band on each side of the curve, in local element sizes</td>
+</tr>
+<tr>
+<td><code>paveWedgeAngle</code></td>
+<td>120°</td>
+<td>below this angle, a curve node gets one element</td>
+</tr>
+<tr>
+<td><code>paveFanAngle</code></td>
+<td>240°</td>
+<td>above this angle, a curve node gets three elements</td>
+</tr>
+<tr>
+<td><code>paveFan4Angle</code></td>
+<td>300°</td>
+<td>above this angle, a curve node gets four elements</td>
+</tr>
+<tr>
+<td><code>paveMaxTurn</code></td>
+<td>30°</td>
+<td>the most turning of the curve along one element</td>
+</tr>
+<tr>
+<td><code>paveBoundaryMaxTurn</code></td>
+<td>30°</td>
+<td>the same for the outer and inner boundaries</td>
+</tr>
+<tr>
+<td><code>paveBoundaryMinSizeFraction</code></td>
+<td>0.6</td>
+<td>the turning limit of a boundary does not make elements smaller than this fraction of the quadtree size</td>
+</tr>
+<tr>
+<td><code>innerBoundaryCellSizeFactor</code></td>
+<td>1.5</td>
+<td>the quadtree cells along an inner boundary are at most this factor times its smaller extent divided by <code>minNumberOfElementsInsideArea</code>, see <a href="#the-background-grid-along-inner-boundaries">the background grid along inner boundaries</a></td>
+</tr>
+<tr>
+<td><code>paveSamplesPerCurve</code></td>
+<td>0</td>
+<td>samples of each curve; 0 chooses them from the number of curves in the chain</td>
+</tr>
+</tbody>
+</table>
+<h2 id="fallback-for-outer-and-inner-boundaries-projection">Fallback for outer and inner boundaries: projection<a class="headerlink" href="#fallback-for-outer-and-inner-boundaries-projection" title="Permanent link">&para;</a></h2>
+<p>For an outer or inner boundary that is not paved, <code>GenerateBoundaryElements</code>
+(<code>MeshGeneratorMethods.f90</code>) builds one new layer of elements between the ragged boundary and the
+curve. Each ragged edge gets a new node on the curve, at the location found for its nodes in
+<a href="#moving-the-nodes-onto-the-curve">step 4</a>, and the edge and its image on the curve span a new
+element. At a joint of the chain, a template for the joint type (see the table in
+<a href="#assumptions">Assumptions</a>) makes the elements at the corner instead. The spacing of the
+elements along the curve is therefore that of the background grid at the curve, which the sizer
+refined toward it (see <a href="#sizing">Sizing</a>).</p>
+<h2 id="fallback-for-interfaces-moving-grid-nodes-onto-the-curve">Fallback for interfaces: moving grid nodes onto the curve<a class="headerlink" href="#fallback-for-interfaces-moving-grid-nodes-onto-the-curve" title="Permanent link">&para;</a></h2>
+<p>This is the strategy for an interface chain that is not paved, because paving failed for it (or
+<code>pavingEnabled</code> is off). The <a href="#preparing-the-curves">preparation</a> has
+already chosen a closed path of edges of the background grid along the curve, moved its nodes
+<strong>onto</strong> the curve and pinned the joints. Instead of new elements, the fallback keeps that path:</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>What is done</th>
+<th>Main routines</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Put the nodes of the path at their spread-out locations on the curve</td>
+<td><code>MoveInterfaceNodesToImages</code></td>
+</tr>
+<tr>
+<td>2</td>
+<td>First smoothing, with constraints at the corners of the interface</td>
+<td><code>SetInterfaceCornerConstraints</code>, see <a href="#topology-cleanup-and-the-first-smoothing">Cleanup</a></td>
+</tr>
+<tr>
+<td>3</td>
+<td>Split the elements touching the interface with templates</td>
+<td><code>SplitInterfaceElements</code></td>
+</tr>
+<tr>
+<td>4</td>
+<td>Reduce high valences on the interface</td>
+<td><code>ReduceNodeValences(nodesOnInterfaces = .TRUE.)</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="templates-for-the-elements-at-the-interface">Templates for the elements at the interface<a class="headerlink" href="#templates-for-the-elements-at-the-interface" title="Permanent link">&para;</a></h3>
+<p>After the nodes are on the interface curve, the elements on both sides of it can be triangles (three nodes
+on the curve), wedges (one node on the curve) or regular quads (two nodes, one edge on the curve).
+In the final cleanup, <code>SplitInterfaceElements</code> (<code>InterfaceElementMethods.f90</code>) splits every
+element that has a node on an interface. Elements at a paved chain are skipped. The rule that keeps the mesh conforming is simple:</p>
+<blockquote>
+<p><strong>Every edge with exactly one node on the interface is split at its midpoint.</strong></p>
+</blockquote>
+<p>Whether an edge is split only depends on the edge itself, so the two elements that share it
+always agree. The midpoint node is stored on the edge (<code>auxiliaryNode</code>) so that both elements use
+the same one. The templates are chosen by the number of nodes of the element on the interface
+(<code>*</code> marks an interface node, <code>C</code> a new center node, <code>m</code> a new edge midpoint):</p>
+<p><strong>Two adjacent nodes</strong> (one edge on the interface): split into two elements, which halves the
+element normal to the interface.</p>
+<div class="highlight"><pre><span></span><code>  4 ------- 3          4 ------- 3
+  |         |          |         |
+  |         |   --&gt;    m ------- m
+  |         |          |         |
+  1*-------*2          1*-------*2
+</code></pre></div>
+<p><strong>One node</strong>, or <strong>three nodes</strong>: split into three elements. The node opposite to the split
+corner is shared by two of them. For one interface node the interface node is the split corner
+<code>f</code>. For three interface nodes the free node is the split corner, and the middle interface node is
+opposite to it.</p>
+<div class="highlight"><pre><span></span><code>  4 ------- 3          4 ------- 3
+  |         |          |       / |
+  |         |   --&gt;    m --- C   |
+  |         |          |     |   |
+  f ------- 2          f --- m - 2
+</code></pre></div>
+<p><strong>Two opposite nodes</strong>: all four edges are split, plus a center node, into four elements.</p>
+<div class="highlight"><pre><span></span><code>  4*------- 3          4*--- m --- 3
+  |         |          |     |     |
+  |         |   --&gt;    m --- C --- m
+  |         |          |     |     |
+  1 -------*2          1 --- m ---*2
+</code></pre></div>
+<p><strong>Zero or four nodes</strong>: the element is kept as is.</p>
+<h4 id="corner-elements">Corner elements<a class="headerlink" href="#corner-elements" title="Permanent link">&para;</a></h4>
+<p>The three-way split cuts the angle at the middle interface node in two. That is fine where the
+curve is smooth, but at a sharp corner of the interface it yields two thin elements.
+If the middle interface node is pinned at a joint (its node type is not <code>ROW_SIDE</code>) and the element's
+angle at that node is less than 135° (<code>MAX_CORNER_ANGLE</code>), the element is split into two instead
+(<code>SplitCornerElementIntoTwo</code>). The two edges at the free node <code>f</code> are split at their midpoints
+<code>P</code> and <code>M</code> as for the three-way split, so the neighbors still conform. The resulting hexagon
+<code>f, P, f+1, f+2, f+3, M</code> is cut into two quads by one of the diagonals <code>P</code>–<code>(f+3)</code> or
+<code>M</code>–<code>(f+1)</code>. The diagonal whose worse element has the larger minimum scaled Jacobian is chosen
+(<code>quadMinScaledJacobian</code>); a tie goes to <code>P</code>–<code>(f+3)</code>. The corner node then belongs to one element
+only and keeps its full angle.</p>
+<h3 id="valences-on-the-interface">Valences on the interface<a class="headerlink" href="#valences-on-the-interface" title="Permanent link">&para;</a></h3>
+<p>Splitting an element with three nodes on the curve adds an element at its middle node. Where the
+interface path turns, this leaves a fan of thin elements around a node of valence 7 on the curve.
+After splitting, <code>ReduceNodeValences</code> is called again, but now only for nodes on interface curves.
+The valence is reduced by <code>CleanUp7ValenceNode_InMesh</code>, which inserts a new off-curve node and
+a diamond element, while the node itself stays on the curve. Nodes at or next to a joint are left
+alone, since more elements on one side of a corner are expected there and these elements are
+constrained by the smoother.</p>
+<h2 id="cleanup-smoothing-and-materials">Cleanup, smoothing and materials<a class="headerlink" href="#cleanup-smoothing-and-materials" title="Permanent link">&para;</a></h2>
+<p>These steps run for the whole mesh, along paved and fallback curves alike.</p>
+<h3 id="topology-cleanup-and-the-first-smoothing">Topology cleanup and the first smoothing<a class="headerlink" href="#topology-cleanup-and-the-first-smoothing" title="Permanent link">&para;</a></h3>
+<p>The interior topology cleanup (<code>PerformTopologyCleanup</code>) reduces valence 7 nodes and removes
+diamond elements away from the curves. The nodes on the boundary and interface curves are left
+alone at this stage.</p>
+<p>During the first smoothing, the elements at a sharp corner of an interface get extra help
+(<code>SetInterfaceCornerConstraints</code>, <code>SpringMeshSmoother.f90</code>). The candidates are the interface
+nodes pinned at a joint, and the angle between the two interface edges at the node decides
+whether there is a corner:</p>
+<ul>
+<li>If the reflex side of the corner is shared by three elements, the two edges from the corner
+  into that region should continue the two sides of the corner, so that all three elements have
+  angles of about 90° at the corner. The springs only balance edge lengths and would pull these
+  edges together. The nodes at the ends of those edges are therefore moved onto the extensions of
+  the sides and constrained to move along them.</li>
+<li>If the reflex side is shared by two elements, the edge between them is put on the bisector of
+  the reflex angle and constrained to it (e.g. 135° + 135° at a 90° corner).</li>
+<li>At a sharp corner of a paved outer or inner boundary, the reflex side is shared by the fan of
+  elements that paving put there. A fan of three elements has two edges from the corner into the
+  region (the other two edges at the corner lie along the boundary). They are put on the rays that
+  split the reflex angle into three equal angles. A fan of four (<code>paveFan4Angle</code>) has three such
+  edges. They are put on the rays at a quarter, half and three quarters of the reflex angle.
+  Unlike the constraints at an interface, these are kept in every smoothing: the elements along
+  a fallback interface are split in the final cleanup, but the elements along an outer or
+  inner boundary are not.</li>
+<li>Constrained nodes are kept a minimum distance from the corner.</li>
+</ul>
+<p>Corners where the mesh does not have one of these layouts are left alone. The constraints to the
+side extensions only apply in the first smoothing. In the second smoothing the elements at the
+corner of a fallback interface have been split (<a href="#templates-for-the-elements-at-the-interface">templates</a>), and holding the new nodes on those lines would squeeze the
+elements between them into slivers.</p>
+<h3 id="untangling-and-opening-flat-elements">Untangling and opening flat elements<a class="headerlink" href="#untangling-and-opening-flat-elements" title="Permanent link">&para;</a></h3>
+<p>After the final smoothing, <code>UntangleInvertedElements</code> (<code>MeshCleaner.f90</code>) repairs the elements
+that the smoother could not fix. It uses the <strong>corner Jacobian</strong> of an element: at each corner it
+is the cross product of the two edges that meet there. It is positive at a convex corner of a
+counter-clockwise element, zero where the corner is flat (180°) and negative where the element is
+folded over at that corner. The two steps are:</p>
+<ol>
+<li>
+<p><strong>Untangle inverted elements.</strong> An element where any corner Jacobian is zero or negative is
+   folded (tangled), including one that is turned over completely, with all four corner Jacobians
+   negative. The corner Jacobians that involve a given node are linear in the position of that
+   node. Each of them can be written as the signed distance of the node from
+   a line, so the positions where all corners around the node are positive form a convex polygon,
+   the "kernel" of the node. Each node of a tangled element that is <strong>not</strong> on a boundary or interface
+   curve is moved toward the point where the smallest of these distances is as large as possible,
+   i.e. the point deepest inside the kernel (<code>MoveNodeIntoItsKernel</code>). The node moves only far
+   enough to cover half of the possible improvement of the smallest distance, and it is kept within
+   the box spanned by the surrounding elements, so that its neighbors are not disturbed too much.
+   Moving one node changes the kernels of its neighbors, so this is repeated, up to 10 times, until
+   no tangled elements remain. Nodes on curves are never moved, so an element whose nodes are all
+   on curves cannot be untangled.</p>
+</li>
+<li>
+<p><strong>Open up nearly flat elements.</strong> An element with an angle above 165° is valid but nearly
+   degenerate. An element with a maximum angle of 180° it is really a triangle with an extra node on one side.
+   The springs cannot always open such an angle, because they only balance edge lengths. A typical case
+   is a node <code>N</code> of valence 3 where two of its three edges lie on a straight line:</p>
+<div class="highlight"><pre><span></span><code>  +------+------+
+  |  A   |  B   |
+  +------N------+      N has three edges: left, right and up
+  |      C      |
+  |             |      C has an angle of 180° at N
+  +-------------+
+</code></pre></div>
+<p>The springs along the line pull equally in opposite directions, and nothing pushes <code>N</code> off the
+line into <code>C</code>, so <code>N</code> is in equilibrium although <code>C</code> is flat at <code>N</code>. For each element that is
+not tangled but has an angle above 165°, its nodes that are not on a curve are moved with the
+same kernel step as in step 1. In the example, <code>N</code> moves down into <code>C</code>, so that the angle of
+<code>C</code> at <code>N</code> drops below 180° and the angles of <code>A</code> and <code>B</code> at <code>N</code> open up. This is done once.</p>
+</li>
+</ol>
+<p>These steps apply to all elements, not only those at interfaces. These clean-up steps are needed
+mostly where curves come close to each other or meet at a corner.</p>
+<h3 id="material-assignment">Material assignment<a class="headerlink" href="#material-assignment" title="Permanent link">&para;</a></h3>
+<p>For the ISM-MM format, <code>SetMaterialProperties</code> assigns the material IDs after all changes to the
+mesh are done. The IDs themselves are set up before meshing, from the <code>material name</code> of each
+interface chain (or its name if there is none), see the
+<a href="../TheISMMeshFileFormats/#BaseMaterialDefinition">ISM-MM</a>. For each interface curve in the order
+of definition, an element is given the curve's material ID if more of its nodes are inside the curve
+than outside. The nodes that were moved onto this curve are not counted, since a node on the curve
+can be on either side of the polygon through the curve points. If the remaining nodes do not
+decide, the centroid of the element decides. Since later curves overwrite earlier ones, an element
+gets the material of the innermost curve that contains it, provided embedded curves are defined
+after the curves containing them.</p>
+<!--
+## Open questions and known limitations
+
+- The order of embedded interface curves matters for the material assignment. It could be
+  determined automatically by testing whether one curve lies inside another.
+- Joints are matched to nodes by the chain parameter, not by arc length. For chains whose curves
+  have very different lengths, the closest node in parameter may not be the closest one in space.
+- A curve of a chain that is shorter than the local element size cannot get its own nodes, and
+  two joints can compete for the same node.
+- Several thresholds are empirical: the winding number threshold of 0.6, the 0.4 ratio for spreading
+  nodes, the corner angle of 135° for the two-way corner split, and the 165° limit for opening flat
+  elements.
+-->
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Copyright &copy; 2010 - present <a href="https://github.com/trixi-framework/HOHQMesh/blob/main/AUTHORS.md">The HOHQMesh Authors</a>
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.top", "navigation.sections"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="../javascripts/config.js"></script>
+      
+        <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+      
+    
+  </body>
+</html>
